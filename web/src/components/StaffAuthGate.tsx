@@ -43,7 +43,7 @@ export function StaffAuthGate({ portalTitle, allowedRoles, children }: Props) {
   const loadProfile = useCallback(async () => {
     setError('');
     const { data } = await supabase.auth.getSession();
-    if (!data.session) {
+    if (!data.session || data.session.user?.is_anonymous) {
       setProfile(null);
       setChecking(false);
       return;

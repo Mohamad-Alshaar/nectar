@@ -57,6 +57,8 @@ export function PosCashier() {
 function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () => Promise<void> }) {
   const deviceId = staff.deviceId;
   const canOverridePrice = staff.role === 'owner' || Boolean(staff.permissions?.manualPriceOverride);
+  const canEditDelivery = staff.role === 'owner' || Boolean(staff.permissions?.deliveryPricing);
+  const canCreateDebt = staff.role === 'owner' || Boolean(staff.permissions?.debts);
   const [catalog, setCatalog] = useState<HomeCatalog | null>(null);
   const [ticket, setTicket] = useState<TicketItem[]>([]);
   const [customerName, setCustomerName] = useState('');
@@ -87,6 +89,9 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
     try {
       const data = await callRpc<HomeCatalog>('get_home_catalog');
       setCatalog(data);
+      if (data.shopStatus?.defaultDeliveryFee != null) {
+        setDeliveryFee(String(data.shopStatus.defaultDeliveryFee));
+      }
     } catch (err) {
       showToast(translateError(err), 'err');
     }
@@ -147,22 +152,14 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
         p_customer_name: customerName.trim() || 'زبون مباشر',
         p_phone: phone.trim() || null,
         p_type: type,
-        p_delivery_fee: fee,
+        p_delivery_fee: type === 'delivery' && canEditDelivery ? fee : null,
         p_manual_final_price: overrideOn && overridePrice !== '' ? Number(overridePrice) : null,
-        p_paid: paidAmount,
+        p_paid: payMode === 'cash' ? null : paidAmount,
         p_area: type === 'delivery' ? area.trim() || null : null,
+        p_complete_now: completeNow,
       });
 
-      let finalOrder = res.order;
-      if (completeNow) {
-        const done = await callRpc<{ order: OrderRecord }>('update_order_status', {
-          p_device_id: deviceId,
-          p_order_id: res.order.id,
-          p_new_status: 'completed',
-          p_paid: paidAmount,
-        });
-        finalOrder = done.order;
-      }
+      const finalOrder = res.order;
 
       const inv = await callRpc<ThermalInvoice>('get_thermal_invoice_80mm', {
         p_device_id: deviceId,
@@ -479,10 +476,13 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
                 />
                 <input
                   type="number"
+                  min="0"
+                  disabled={!canEditDelivery}
                   value={deliveryFee}
                   onChange={(e) => setDeliveryFee(e.target.value)}
                   placeholder="أجرة التوصيل"
-                  className="min-w-0 bg-[#fafbf7] border-2 border-[#e2e8d9] rounded-xl px-3 py-2 text-sm font-bold"
+                  title={canEditDelivery ? 'أجرة التوصيل' : 'يحددها المعلم من إعدادات المحل'}
+                  className="min-w-0 bg-[#fafbf7] border-2 border-[#e2e8d9] rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-60 disabled:cursor-not-allowed"
                 />
               </div>
             )}
@@ -522,14 +522,16 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
             <div className="space-y-2">
               <div className="grid grid-cols-3 gap-1.5">
                 {[
-                  { id: 'cash' as const, label: 'كاش كامل' },
-                  { id: 'partial' as const, label: 'دفع جزئي' },
-                  { id: 'debt' as const, label: 'دين كامل' },
+                  { id: 'cash' as const, label: 'كاش كامل', locked: false },
+                  { id: 'partial' as const, label: 'دفع جزئي', locked: !canCreateDebt },
+                  { id: 'debt' as const, label: 'دين كامل', locked: !canCreateDebt },
                 ].map((m) => (
                   <button
                     key={m.id}
+                    disabled={m.locked}
                     onClick={() => setPayMode(m.id)}
-                    className={`py-2 rounded-xl border-2 text-xs font-extrabold cursor-pointer ${
+                    title={m.locked ? 'يتطلب صلاحية دفتر الديون' : m.label}
+                    className={`py-2 rounded-xl border-2 text-xs font-extrabold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                       payMode === m.id ? 'bg-[#6ec425] border-[#4a8d11] text-[#112613]' : 'bg-[#fafbf7] border-[#e2e8d9]'
                     }`}
                   >

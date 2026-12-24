@@ -715,24 +715,38 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
                 <button
                   disabled={busy}
                   onClick={async () => {
-                    setSManual('open');
-                    await callRpc('update_shop_settings', { p_device_id: deviceId, p_manual_status: 'open' });
-                    await loadAll();
-                    notify('المحل الآن مفتوح أمام كل الزبائن!');
+                    setBusy(true);
+                    try {
+                      await callRpc('update_shop_settings', { p_device_id: deviceId, p_manual_status: 'open' });
+                      setSManual('open');
+                      await loadAll();
+                      notify('المحل الآن مفتوح أمام كل الزبائن!');
+                    } catch (err) {
+                      notify(translateError(err), 'err');
+                    } finally {
+                      setBusy(false);
+                    }
                   }}
-                  className="pop-btn-green px-6 py-4 rounded-2xl font-display font-black text-base cursor-pointer"
+                  className="pop-btn-green px-6 py-4 rounded-2xl font-display font-black text-base cursor-pointer disabled:opacity-55"
                 >
                   افتح المحل الآن
                 </button>
                 <button
                   disabled={busy}
                   onClick={async () => {
-                    setSManual('closed');
-                    await callRpc('update_shop_settings', { p_device_id: deviceId, p_manual_status: 'closed' });
-                    await loadAll();
-                    notify('تم إغلاق المحل مؤقتاً');
+                    setBusy(true);
+                    try {
+                      await callRpc('update_shop_settings', { p_device_id: deviceId, p_manual_status: 'closed' });
+                      setSManual('closed');
+                      await loadAll();
+                      notify('تم إغلاق المحل مؤقتاً');
+                    } catch (err) {
+                      notify(translateError(err), 'err');
+                    } finally {
+                      setBusy(false);
+                    }
                   }}
-                  className="px-6 py-4 rounded-2xl bg-[#ec2a6e] text-white font-display font-black text-base shadow-[0_4px_0_#a8164b] cursor-pointer"
+                  className="px-6 py-4 rounded-2xl bg-[#ec2a6e] text-white font-display font-black text-base shadow-[0_4px_0_#a8164b] cursor-pointer disabled:opacity-55"
                 >
                   أغلق المحل
                 </button>

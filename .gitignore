@@ -1,9 +1,19 @@
 # Environment files (never commit secrets!)
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+web/.env
+web/.env.*
+!web/.env.example
 
-# Logs & temp
+# Keys & service accounts
+*.pem
+*.key
+*service-account*.json
+*firebase*.json
+
+# Build, logs & temp
+web/dist/
 *.log
 node_modules/
 .DS_Store

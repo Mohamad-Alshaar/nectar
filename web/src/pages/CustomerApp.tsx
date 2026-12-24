@@ -9,7 +9,6 @@ import {
   Star,
   Copy,
   Check,
-  LogOut,
   Plus,
   Flame,
   Dumbbell,
@@ -32,7 +31,7 @@ type ViewTab = 'home' | 'account' | 'track';
 
 export function CustomerApp() {
   const { count, subtotal, addItem } = useCart();
-  const { customer, profile, lastOrderId, registerOrLogin, refreshProfile, setLastOrderId, logout } = useCustomer();
+  const { customer, profile, lastOrderId, registerOrLogin, refreshProfile, setLastOrderId } = useCustomer();
 
   const [tab, setTab] = useState<ViewTab>('home');
   const [catalog, setCatalog] = useState<HomeCatalog | null>(null);
@@ -727,7 +726,7 @@ export function CustomerApp() {
                   {catalog.contacts.map((c) => (
                     <a
                       key={c.id}
-                      href={`tel:${c.phone}`}
+                      href={`tel:${c.phone.replace(/[^0-9+]/g, '')}`}
                       className="flex items-center justify-between bg-[#fafbf7] border-2 border-[#e2e8d9] hover:border-[#6ec425] rounded-2xl px-4 py-3 text-sm"
                     >
                       <span className="font-bold text-[#173a1f]">{c.label}</span>
@@ -818,13 +817,10 @@ export function CustomerApp() {
                         {customer.phone}
                       </div>
                     </div>
-                    <button
-                      onClick={() => void logout()}
-                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#9b1c3f] bg-[#ffe6ed] px-3 py-2 rounded-xl cursor-pointer"
-                    >
-                      <LogOut className="w-3.5 h-3.5" />
-                      خروج
-                    </button>
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#2c6610] bg-[#eef7e4] border border-[#6ec425]/50 px-3 py-1.5 rounded-xl shrink-0">
+                      <Check className="w-3.5 h-3.5" />
+                      محفوظ تلقائياً
+                    </span>
                   </div>
 
                   {/* Vibe Club style Stamp Card */}

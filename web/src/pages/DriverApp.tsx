@@ -173,7 +173,7 @@ function DriverAppInner({ staff, signOut }: { staff: StaffProfile; signOut: () =
                     </div>
                     {o.phone && (
                       <a
-                        href={`tel:${o.phone}`}
+                        href={`tel:${o.phone.replace(/[^0-9+]/g, '')}`}
                         className="inline-flex items-center gap-2 text-[#4f9612] font-extrabold pt-1"
                       >
                         <Phone className="w-4 h-4" />

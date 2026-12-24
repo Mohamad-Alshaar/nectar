@@ -1,14 +1,17 @@
-// Supabase Edge Function: send-push-fcm (Hardened for Phase 9 / #12)
-// - Requires Bearer Authorization matching CRON_SECRET or SUPABASE_SERVICE_ROLE_KEY
-// - Dynamically mints short-lived OAuth2 access tokens from FCM_SERVICE_ACCOUNT_JSON
-//   (no expiring static FCM_ACCESS_TOKEN!)
-// - Atomically claims rows ('pending' -> 'processing') to prevent duplicate sends.
+// Supabase Edge Function: send-push-fcm (Hardened Phase 11)
+// - Strict Bearer Authorization header (`^Bearer\s+(.+)$`) matching CRON_SECRET or SUPABASE_SERVICE_ROLE_KEY
+// - Constant-time token comparison
+// - Recovers stale rows stuck in 'processing' > 5 minutes
+// - Safe JSON.parse & mintFcmAccessToken inside try/catch (only minted when claimed.length > 0)
+// - AbortSignal.timeout(8000) on OAuth & FCM HTTP calls
+// - Strict target guard (never broadcasts unfiltered push_tokens!)
+// - Deactivates push_tokens (active = false) on FCM 404 / UNREGISTERED
 //
 // Required Supabase Secrets:
 //   SUPABASE_URL
 //   SUPABASE_SERVICE_ROLE_KEY
-//   CRON_SECRET                (random secret passed by pg_cron / webhook caller)
-//   FCM_SERVICE_ACCOUNT_JSON   (full JSON of Firebase service account)
+//   CRON_SECRET
+//   FCM_SERVICE_ACCOUNT_JSON
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
 
@@ -16,6 +19,15 @@ const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const cronSecret = Deno.env.get("CRON_SECRET");
 const saJsonRaw = Deno.env.get("FCM_SERVICE_ACCOUNT_JSON");
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
+}
 
 function base64UrlEncode(input: Uint8Array | string): string {
   const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
@@ -71,6 +83,7 @@ async function mintFcmAccessToken(sa: {
       grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
       assertion,
     }),
+    signal: AbortSignal.timeout(8000),
   });
   if (!tokenResp.ok) {
     throw new Error(`oauth_token_failed: ${tokenResp.status}`);
@@ -80,11 +93,15 @@ async function mintFcmAccessToken(sa: {
 }
 
 Deno.serve(async (req) => {
-  // 1. Strict caller authentication (blocks public invocation!)
+  // 1. Strict Bearer header validation (rejects missing scheme / blank tokens!)
   const authHeader = req.headers.get("authorization") || "";
-  const token = authHeader.replace(/^Bearer\s+/i, "").trim();
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+  const token = match ? match[1].trim() : "";
+
   const isAuthorized =
-    (cronSecret && token === cronSecret) || (serviceRoleKey && token === serviceRoleKey);
+    token.length > 0 &&
+    ((cronSecret ? timingSafeEqualStr(token, cronSecret) : false) ||
+      (serviceRoleKey ? timingSafeEqualStr(token, serviceRoleKey) : false));
 
   if (!isAuthorized) {
     return new Response(JSON.stringify({ ok: false, error: "unauthorized" }), {
@@ -100,16 +117,35 @@ Deno.serve(async (req) => {
     });
   }
 
-  const sa = JSON.parse(saJsonRaw) as {
+  let sa: {
     project_id: string;
     client_email: string;
     private_key: string;
     token_uri?: string;
   };
-  const fcmAccessToken = await mintFcmAccessToken(sa);
+  try {
+    sa = JSON.parse(saJsonRaw);
+    if (!sa.project_id || !sa.client_email || !sa.private_key) {
+      throw new Error("incomplete_service_account_json");
+    }
+  } catch (err) {
+    return new Response(JSON.stringify({ ok: false, error: `invalid_fcm_secret: ${String(err)}` }), {
+      status: 500,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
   const supabase = createClient(supabaseUrl, serviceRoleKey);
 
-  // 2. Fetch pending IDs and atomically claim them ('pending' -> 'processing')
+  // 2. Recover stale rows stuck in 'processing' for > 5 minutes after a crash
+  const staleBefore = new Date(Date.now() - 5 * 60_000).toISOString();
+  await supabase
+    .from("notifications_queue")
+    .update({ status: "pending", claimed_at: null })
+    .eq("status", "processing")
+    .lt("claimed_at", staleBefore);
+
+  // 3. Fetch pending IDs and atomically claim them ('pending' -> 'processing')
   const { data: candidates, error: fetchErr } = await supabase
     .from("notifications_queue")
     .select("id")
@@ -145,8 +181,29 @@ Deno.serve(async (req) => {
     });
   }
 
+  if (!claimed?.length) {
+    return new Response(JSON.stringify({ ok: true, processed: 0, results: [] }), {
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
+  // 4. Mint OAuth2 token only when work exists; revert claimed rows to pending on failure
+  let fcmAccessToken: string;
+  try {
+    fcmAccessToken = await mintFcmAccessToken(sa);
+  } catch (err) {
+    await supabase
+      .from("notifications_queue")
+      .update({ status: "pending", claimed_at: null, error_message: String(err) })
+      .in("id", claimed.map((c) => c.id));
+    return new Response(JSON.stringify({ ok: false, error: `oauth_error: ${String(err)}` }), {
+      status: 502,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+
   const results = [];
-  for (const note of claimed ?? []) {
+  for (const note of claimed) {
     try {
       let tokensQuery = supabase.from("push_tokens").select("fcm_token").eq("active", true);
 
@@ -168,6 +225,14 @@ Deno.serve(async (req) => {
           continue;
         }
         tokensQuery = tokensQuery.in("device_id", devIds);
+      } else {
+        // NEVER run an unfiltered push_tokens query when target is missing/deleted!
+        await supabase
+          .from("notifications_queue")
+          .update({ status: "failed", error_message: "invalid_or_missing_target" })
+          .eq("id", note.id);
+        results.push({ id: note.id, sent: 0, error: "invalid_or_missing_target" });
+        continue;
       }
 
       const { data: tokenRows } = await tokensQuery;
@@ -183,6 +248,7 @@ Deno.serve(async (req) => {
       }
 
       let sentCount = 0;
+      let deactivatedCount = 0;
       for (const fcmToken of tokens) {
         const resp = await fetch(
           `https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`,
@@ -201,9 +267,21 @@ Deno.serve(async (req) => {
                 ),
               },
             }),
+            signal: AbortSignal.timeout(8000),
           },
         );
-        if (resp.ok) sentCount += 1;
+        if (resp.ok) {
+          sentCount += 1;
+        } else {
+          const errText = await resp.text().catch(() => "");
+          if (resp.status === 404 || errText.includes("UNREGISTERED")) {
+            await supabase
+              .from("push_tokens")
+              .update({ active: false })
+              .eq("fcm_token", fcmToken);
+            deactivatedCount += 1;
+          }
+        }
       }
 
       await supabase
@@ -211,11 +289,11 @@ Deno.serve(async (req) => {
         .update({
           status: sentCount > 0 ? "sent" : "failed",
           sent_at: sentCount > 0 ? new Date().toISOString() : null,
-          error_message: sentCount > 0 ? null : "fcm_send_failed",
+          error_message: sentCount > 0 ? null : `fcm_send_failed (deactivated=${deactivatedCount})`,
         })
         .eq("id", note.id);
 
-      results.push({ id: note.id, sent: sentCount });
+      results.push({ id: note.id, sent: sentCount, deactivated: deactivatedCount });
     } catch (err) {
       await supabase
         .from("notifications_queue")

@@ -1,0 +1,34 @@
+project_id = "nectar"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public", "graphql_public"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+major_version = 15
+
+[auth]
+enabled = true
+site_url = "http://127.0.0.1:5173"
+additional_redirect_urls = ["https://mohamad-alshaar.github.io/nectar/"]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+enable_signup = true
+enable_anonymous_sign_ins = true
+
+[auth.email]
+enable_signup = true
+enable_confirmations = true
+
+[auth.rate_limit]
+anonymous_users = 30
+sign_in_sign_ups = 30
+token_refresh = 150
+
+[functions.send-push-fcm]
+# Uses explicit constant-time Bearer CRON_SECRET / SERVICE_ROLE_KEY validation in handler
+verify_jwt = false

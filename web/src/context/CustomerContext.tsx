@@ -80,12 +80,14 @@ export function CustomerProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = async () => {
-    setCustomer(null);
-    setProfile(null);
-    localStorage.removeItem(CUST_KEY);
     const { data } = await supabase.auth.getSession();
-    if (data.session?.user?.is_anonymous) {
+    // NEVER call signOut() on anonymous customer sessions, because destroying
+    // the anonymous JWT permanently orphans auth_user_id and locks the phone/stamps!
+    if (data.session && !data.session.user?.is_anonymous) {
       await supabase.auth.signOut();
+      setCustomer(null);
+      setProfile(null);
+      localStorage.removeItem(CUST_KEY);
     }
   };
 
