@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import {
   ShoppingBag,
   Blend,
@@ -725,16 +724,9 @@ export function CustomerApp() {
               </section>
             )}
 
-            {/* Footer with staff routes */}
-            <footer className="pt-2 pb-6 text-center text-xs font-bold text-[#5b695c] space-y-2">
-              <div className="flex items-center justify-center gap-4 flex-wrap">
-                <Link to="/pos" className="hover:text-[#ff6b00]">واجهة الكاشير (POS)</Link>
-                <span>•</span>
-                <Link to="/admin" className="hover:text-[#ff6b00]">لوحة المعلم</Link>
-                <span>•</span>
-                <Link to="/driver" className="hover:text-[#ff6b00]">واجهة شب التوصيل</Link>
-              </div>
-              <div className="text-[11px] opacity-75">نكتار - Nectar • عصائر طبيعية يومياً</div>
+            {/* Clean customer-only footer (NO admin/staff links exposed!) */}
+            <footer className="pt-2 pb-6 text-center text-xs font-bold text-[#5b695c]">
+              <div className="text-[11px] opacity-80">نكتار - Nectar • عصائر طبيعية يومياً</div>
             </footer>
           </>
         )}

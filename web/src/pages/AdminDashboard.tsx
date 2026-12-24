@@ -21,11 +21,13 @@ import {
   Store,
   Lock,
   Unlock,
+  LogOut,
 } from 'lucide-react';
 import { callRpc, translateError } from '../lib/supabase';
 import { formatMoney, ORDER_STATUS_META } from '../lib/format';
 import { assetUrl, getMenuImage, getOfferImage } from '../lib/media';
 import type { ContactItem, CustomerUser, ExtraItem, MenuItem, OfferItem, OrderRecord, ShopStatus } from '../lib/types';
+import { StaffAuthGate, type StaffProfile } from '../components/StaffAuthGate';
 
 type AdminSection = 'home' | 'shop' | 'menu' | 'offers' | 'extras' | 'contacts' | 'orders' | 'debts' | 'report' | 'people';
 
@@ -76,7 +78,6 @@ interface OwnerBundle {
   todayReport: DailyReport;
 }
 
-const DEFAULT_DEVICE = 'owner-main';
 const PRESET_CATEGORIES = ['عصائر طبيعية', 'كوكتيلات', 'جيم وطاقة', 'وافل وبوظة', 'قشاطي'];
 const PRESET_MOODS = ['منعش', 'صباحي', 'خفيف', 'حلو', 'مروق', 'فخم', 'طاقة', 'رياضي', 'شبعان', 'سعيد', 'سهرات'];
 const STUDIO_PHOTOS = [
@@ -90,7 +91,15 @@ const STUDIO_PHOTOS = [
 ];
 
 export function AdminDashboard() {
-  const [deviceId] = useState(DEFAULT_DEVICE);
+  return (
+    <StaffAuthGate portalTitle="دخول لوحة المعلم" allowedRoles={['owner']}>
+      {({ profile, signOut }) => <AdminDashboardInner staff={profile} signOut={signOut} />}
+    </StaffAuthGate>
+  );
+}
+
+function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut: () => Promise<void> }) {
+  const deviceId = staff.deviceId;
   const [section, setSection] = useState<AdminSection>('home');
   const [bundle, setBundle] = useState<OwnerBundle | null>(null);
   const [orders, setOrders] = useState<OrderRecord[]>([]);
@@ -620,6 +629,14 @@ export function AdminDashboard() {
               <ArrowRight className="w-4 h-4" />
               شاهد الموقع
             </Link>
+            <button
+              onClick={() => void signOut()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-[#ffe6ed] text-[#9b1c3f] font-extrabold text-sm whitespace-nowrap cursor-pointer"
+              title="تسجيل خروج"
+            >
+              <LogOut className="w-4 h-4" />
+              خروج
+            </button>
           </div>
         </div>
       </header>

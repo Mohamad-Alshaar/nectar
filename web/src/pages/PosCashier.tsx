@@ -11,11 +11,13 @@ import {
   CheckCircle2,
   X,
   RefreshCw,
+  LogOut,
 } from 'lucide-react';
 import { callRpc, translateError } from '../lib/supabase';
 import { formatMoney } from '../lib/format';
 import { getCategoryTheme, getMenuImage } from '../lib/media';
 import type { HomeCatalog, OrderRecord } from '../lib/types';
+import { StaffAuthGate, type StaffProfile } from '../components/StaffAuthGate';
 
 interface TicketItem {
   key: string;
@@ -41,7 +43,16 @@ interface ThermalInvoice {
 }
 
 export function PosCashier() {
-  const [deviceId, setDeviceId] = useState<'owner-main' | 'pos-assistant-1'>('owner-main');
+  return (
+    <StaffAuthGate portalTitle="دخول الكاشير (POS)" allowedRoles={['owner', 'assistant']}>
+      {({ profile, signOut }) => <PosCashierInner staff={profile} signOut={signOut} />}
+    </StaffAuthGate>
+  );
+}
+
+function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () => Promise<void> }) {
+  const deviceId = staff.deviceId;
+  const canOverridePrice = staff.role === 'owner' || Boolean(staff.permissions?.manualPriceOverride);
   const [catalog, setCatalog] = useState<HomeCatalog | null>(null);
   const [ticket, setTicket] = useState<TicketItem[]>([]);
   const [customerName, setCustomerName] = useState('');
@@ -214,14 +225,9 @@ export function PosCashier() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={deviceId}
-                onChange={(e) => setDeviceId(e.target.value as 'owner-main' | 'pos-assistant-1')}
-                className="bg-[#eef7e4] border-2 border-[#6ec425] rounded-xl px-3 py-2 text-xs font-extrabold text-[#173a1f]"
-              >
-                <option value="owner-main">جهاز المعلم (كل الصلاحيات)</option>
-                <option value="pos-assistant-1">جهاز المساعد (بدون تعديل سعر)</option>
-              </select>
+              <span className="bg-[#eef7e4] border-2 border-[#6ec425] rounded-xl px-3 py-2 text-xs font-extrabold text-[#173a1f]">
+                {staff.label || staff.role}
+              </span>
               <button
                 onClick={() => void loadCatalog()}
                 className="p-2 rounded-xl bg-[#fafbf7] border-2 border-[#e2e8d9] cursor-pointer"
@@ -229,12 +235,14 @@ export function PosCashier() {
               >
                 <RefreshCw className="w-4 h-4" />
               </button>
-              <Link
-                to="/admin"
-                className="px-3.5 py-2 rounded-xl bg-[#fff8d6] border-2 border-[#f0c419] text-[#173a1f] font-extrabold text-xs"
-              >
-                لوحة المعلم
-              </Link>
+              {staff.role === 'owner' && (
+                <Link
+                  to="/admin"
+                  className="px-3.5 py-2 rounded-xl bg-[#fff8d6] border-2 border-[#f0c419] text-[#173a1f] font-extrabold text-xs"
+                >
+                  لوحة المعلم
+                </Link>
+              )}
               <Link
                 to="/"
                 className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-[#173a1f] text-white font-extrabold text-xs"
@@ -242,6 +250,13 @@ export function PosCashier() {
                 <ArrowRight className="w-3.5 h-3.5" />
                 المتجر
               </Link>
+              <button
+                onClick={() => void signOut()}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#ffe6ed] text-[#9b1c3f] font-extrabold text-xs cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                خروج
+              </button>
             </div>
           </div>
         </header>
@@ -476,10 +491,10 @@ export function PosCashier() {
                     placeholder={`السعر النهائي (الأصلي: ${originalTotal})`}
                     className="w-full bg-white border-2 border-[#f472a1] rounded-xl px-3 py-2 text-base font-black"
                   />
-                  {deviceId === 'pos-assistant-1' && (
+                  {!canOverridePrice && (
                     <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#9b1c3f]">
                       <ShieldAlert className="w-4 h-4 shrink-0" />
-                      تنبيه: جهاز المساعد لا يملك صلاحية تعديل السعر وسيرفض السيرفر العملية!
+                      تنبيه: حسابك لا يملك صلاحية تعديل السعر وسيرفض السيرفر العملية!
                     </div>
                   )}
                 </>

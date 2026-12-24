@@ -1,12 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Phone, MapPin, CheckCircle2, RefreshCw, Bike } from 'lucide-react';
+import { ArrowRight, Phone, MapPin, CheckCircle2, RefreshCw, Bike, LogOut } from 'lucide-react';
 import { callRpc, supabase, translateError } from '../lib/supabase';
 import { formatMoney, ORDER_STATUS_META } from '../lib/format';
 import type { OrderRecord } from '../lib/types';
+import { StaffAuthGate, type StaffProfile } from '../components/StaffAuthGate';
 
 export function DriverApp() {
-  const [driverId, setDriverId] = useState('driver-ali-1');
+  return (
+    <StaffAuthGate portalTitle="دخول شب التوصيل (الدلفري)" allowedRoles={['driver', 'owner']}>
+      {({ profile, signOut }) => <DriverAppInner staff={profile} signOut={signOut} />}
+    </StaffAuthGate>
+  );
+}
+
+function DriverAppInner({ staff, signOut }: { staff: StaffProfile; signOut: () => Promise<void> }) {
+  const driverId = staff.deviceId;
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -98,6 +107,13 @@ export function DriverApp() {
             >
               <RefreshCw className="w-4 h-4" />
             </button>
+            <button
+              onClick={() => void signOut()}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#ffe6ed] text-[#9b1c3f] font-extrabold text-xs cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              خروج
+            </button>
             <Link
               to="/"
               className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#6ec425] text-[#112613] font-extrabold text-xs"
@@ -110,13 +126,9 @@ export function DriverApp() {
       </header>
 
       <main className="max-w-xl mx-auto px-4 pt-5 space-y-5">
-        <div className="rounded-2xl bg-white border-2 border-[#e2e8d9] p-3 flex items-center gap-2">
-          <span className="text-xs font-extrabold text-[#5b695c] shrink-0">معرّف الشب:</span>
-          <input
-            value={driverId}
-            onChange={(e) => setDriverId(e.target.value)}
-            className="flex-1 min-w-0 bg-[#fafbf7] border border-[#e2e8d9] rounded-xl px-3 py-1.5 text-xs font-mono font-bold"
-          />
+        <div className="rounded-2xl bg-white border-2 border-[#e2e8d9] px-4 py-3 flex items-center justify-between gap-2 text-sm font-extrabold text-[#173a1f]">
+          <span>{staff.label || 'الدلفري'}</span>
+          <span dir="ltr" className="text-xs font-mono text-[#5b695c]">{driverId}</span>
         </div>
 
         <section className="space-y-3">

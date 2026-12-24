@@ -3,7 +3,13 @@ import { createClient } from '@supabase/supabase-js';
 export const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string;
 export const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string;
 
-export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
+  auth: {
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: true,
+  },
+});
 
 /**
  * Typed RPC caller using Supabase REST endpoints so errors surface cleanly in Arabic UI.
@@ -46,6 +52,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   offer_not_found: 'العرض غير موجود.',
   contact_not_found: 'رقم التواصل غير موجود.',
   menu_item_not_found: 'الصنف غير موجود.',
+  staff_auth_required: 'يرجى تسجيل الدخول أولاً للوصول إلى هذه الصفحة.',
+  'Invalid login credentials': 'اسم المستخدم أو كلمة السر غير صحيحة.',
+  'Email not confirmed': 'الحساب بحاجة لتأكيد البريد من لوحة Supabase.',
 };
 
 export function translateError(raw: unknown): string {
