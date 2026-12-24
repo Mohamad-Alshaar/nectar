@@ -19,8 +19,14 @@ export const STATIC_IMAGES = {
   icon: assetUrl('icon.svg'),
 };
 
+export function resolveImageUrl(url: string | null | undefined, fallback: string): string {
+  if (!url) return fallback;
+  if (url.startsWith('/images/')) return assetUrl(url);
+  return url;
+}
+
 export function getMenuImage(item: MenuItem): string {
-  if (item.image_url) return item.image_url;
+  if (item.image_url) return resolveImageUrl(item.image_url, STATIC_IMAGES.loyaltyCup);
   const n = item.name;
   if (n.includes('برتقال') || n.includes('جزر')) return assetUrl('images/menu-orange-carrot.png');
   if (n.includes('كوكتيل نكتار')) return assetUrl('images/menu-nectar-cocktail.png');
@@ -30,7 +36,7 @@ export function getMenuImage(item: MenuItem): string {
 }
 
 export function getOfferImage(offer: OfferItem): string {
-  if (offer.image_url) return offer.image_url;
+  if (offer.image_url) return resolveImageUrl(offer.image_url, STATIC_IMAGES.heroDrinks);
   if (offer.title.includes('الثنائي')) return assetUrl('images/offer-duo.png');
   if (offer.title.includes('العائلية') || offer.type === 'package') return assetUrl('images/offer-family-pack.png');
   return STATIC_IMAGES.heroDrinks;

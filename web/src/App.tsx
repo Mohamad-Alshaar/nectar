@@ -2,6 +2,7 @@ import { HashRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { CartProvider } from './context/CartContext';
 import { CustomerProvider } from './context/CustomerContext';
 import { CustomerApp } from './pages/CustomerApp';
+import { AdminDashboard } from './pages/AdminDashboard';
 import { PlaceholderRolePage } from './components/PlaceholderRolePage';
 
 export default function App() {
@@ -21,16 +22,7 @@ export default function App() {
                 />
               }
             />
-            <Route
-              path="/admin"
-              element={
-                <PlaceholderRolePage
-                  title="لوحة المعلم الرئيسي"
-                  stepLabel="الخطوة F3"
-                  description="إدارة الطلبات لايف، إسناد شب التوصيل، دفتر الديون، الجرد اليومي، إيقاف الأصناف، حظر الزبائن، وإعدادات المحل."
-                />
-              }
-            />
+            <Route path="/admin" element={<AdminDashboard />} />
             <Route
               path="/driver"
               element={

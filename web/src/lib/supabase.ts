@@ -36,6 +36,16 @@ const ERROR_MESSAGES: Record<string, string> = {
   payment_exceeds_total_debt: 'المبلغ المدخل أكبر من إجمالي الدين المتبقي.',
   driver_not_found: 'شب التوصيل المحدد غير موجود.',
   driver_id_required: 'يرجى اختيار شب التوصيل أولاً.',
+  name_required: 'يرجى كتابة الاسم.',
+  category_required: 'يرجى اختيار القسم.',
+  sizes_required: 'يرجى إضافة حجم وسعر واحد على الأقل.',
+  title_required: 'يرجى كتابة عنوان العرض.',
+  label_and_phone_required: 'يرجى كتابة الاسم ورقم الهاتف معاً.',
+  invalid_price: 'السعر غير صالح.',
+  extra_not_found: 'الإضافة غير موجودة.',
+  offer_not_found: 'العرض غير موجود.',
+  contact_not_found: 'رقم التواصل غير موجود.',
+  menu_item_not_found: 'الصنف غير موجود.',
 };
 
 export function translateError(raw: unknown): string {

@@ -118,6 +118,15 @@ export function CustomerApp() {
         void loadCatalog();
         showToast('تم تحديث حالة المحل');
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'offers_packages' }, () => {
+        void loadCatalog();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'extras' }, () => {
+        void loadCatalog();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'contacts' }, () => {
+        void loadCatalog();
+      })
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'orders' }, (payload) => {
         const updatedId = (payload.new as { id?: number })?.id;
         if (updatedId && tracked?.id === updatedId && customer?.id) {
