@@ -53,8 +53,13 @@ function DriverAppInner({ staff, signOut }: { staff: StaffProfile; signOut: () =
         void loadOrders();
       })
       .subscribe();
+    // Polling fallback every 15s for mobile connections where Realtime sockets may drop
+    const poll = window.setInterval(() => {
+      void loadOrders();
+    }, 15000);
     return () => {
       void supabase.removeChannel(ch);
+      window.clearInterval(poll);
     };
   }, [loadOrders]);
 

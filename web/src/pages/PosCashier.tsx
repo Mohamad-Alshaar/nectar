@@ -21,6 +21,10 @@ import { StaffAuthGate, type StaffProfile } from '../components/StaffAuthGate';
 
 interface TicketItem {
   key: string;
+  kind: 'menu' | 'offer' | 'extra';
+  itemId?: number;
+  offerId?: number;
+  extraId?: number;
   name: string;
   size: string;
   unitPrice: number;
@@ -132,7 +136,14 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
     try {
       const res = await callRpc<{ order: OrderRecord }>('create_pos_order', {
         p_device_id: deviceId,
-        p_items: ticket.map((t) => ({ name: t.name, size: t.size, unitPrice: t.unitPrice, qty: t.qty })),
+        p_items: ticket.map((t) => ({
+          kind: t.kind,
+          itemId: t.kind === 'menu' ? t.itemId : undefined,
+          offerId: t.kind === 'offer' ? t.offerId : undefined,
+          extraId: t.kind === 'extra' ? t.extraId : undefined,
+          size: t.kind === 'menu' ? t.size : undefined,
+          qty: t.qty,
+        })),
         p_customer_name: customerName.trim() || 'زبون مباشر',
         p_phone: phone.trim() || null,
         p_type: type,
@@ -297,6 +308,8 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
                             onClick={() =>
                               addTicketItem({
                                 key: `item-${item.id}-${sz.label}`,
+                                kind: 'menu',
+                                itemId: item.id,
                                 name: item.name,
                                 size: sz.label,
                                 unitPrice: Number(sz.price),
@@ -325,6 +338,8 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
                       onClick={() =>
                         addTicketItem({
                           key: `offer-${o.id}`,
+                          kind: 'offer',
+                          offerId: o.id,
                           name: o.title,
                           size: o.type === 'offer' ? 'عرض' : 'باقة',
                           unitPrice: Number(o.price),
@@ -350,6 +365,8 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
                       onClick={() =>
                         addTicketItem({
                           key: `extra-${e.id}`,
+                          kind: 'extra',
+                          extraId: e.id,
                           name: `إضافة: ${e.name}`,
                           size: 'إضافة',
                           unitPrice: Number(e.price),

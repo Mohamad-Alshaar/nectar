@@ -202,7 +202,6 @@ export function CustomerApp() {
     try {
       await callRpc('submit_order_rating', {
         p_order_id: tracked.id,
-        p_customer_id: customer.id,
         p_rating: ratingVal,
         p_feedback_note: ratingNote.trim() || null,
       });
@@ -213,6 +212,17 @@ export function CustomerApp() {
       showToast(translateError(err));
     }
   };
+
+  // Polling fallback every 15s while tracking an active order (in case mobile WS drops)
+  useEffect(() => {
+    if (tab !== 'track' || !tracked?.id || !customer?.id) return;
+    if (tracked.status === 'completed' || tracked.status === 'cancelled') return;
+    const t = window.setInterval(() => {
+      void fetchOrderTracking(tracked.id, customer.id);
+    }, 15000);
+    return () => window.clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, tracked?.id, tracked?.status, customer?.id]);
 
   const allCategories = [...new Set((catalog?.menu ?? []).map((m) => m.category))];
   const allMoods = [...new Set((catalog?.menu ?? []).flatMap((m) => m.mood_tags ?? []))];
@@ -411,6 +421,8 @@ export function CustomerApp() {
                   onAdd={(item, sizeLabel, unitPrice) => {
                     addItem({
                       key: `item-${item.id}-${sizeLabel}`,
+                      kind: 'menu',
+                      itemId: item.id,
                       name: item.name,
                       size: sizeLabel,
                       unitPrice,
@@ -582,6 +594,8 @@ export function CustomerApp() {
                                 onClick={() => {
                                   addItem({
                                     key: `item-${item.id}-${sz.label}`,
+                                    kind: 'menu',
+                                    itemId: item.id,
                                     name: item.name,
                                     size: sz.label,
                                     unitPrice: Number(sz.price),
@@ -650,6 +664,8 @@ export function CustomerApp() {
                             onClick={() => {
                               addItem({
                                 key: `offer-${offer.id}`,
+                                kind: 'offer',
+                                offerId: offer.id,
                                 name: offer.title,
                                 size: offer.type === 'offer' ? 'عرض' : 'باقة',
                                 unitPrice: Number(offer.price),
@@ -803,7 +819,7 @@ export function CustomerApp() {
                       </div>
                     </div>
                     <button
-                      onClick={logout}
+                      onClick={() => void logout()}
                       className="inline-flex items-center gap-1.5 text-xs font-bold text-[#9b1c3f] bg-[#ffe6ed] px-3 py-2 rounded-xl cursor-pointer"
                     >
                       <LogOut className="w-3.5 h-3.5" />
@@ -1080,6 +1096,7 @@ export function CustomerApp() {
       <CocktailBuilder
         open={builderOpen}
         extras={catalog?.extras ?? []}
+        shopStatus={catalog?.shopStatus ?? null}
         onClose={() => setBuilderOpen(false)}
         onAdded={showToast}
       />

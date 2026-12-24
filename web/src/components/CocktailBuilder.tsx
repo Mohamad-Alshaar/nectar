@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { X, Check, Blend } from 'lucide-react';
-import type { ExtraItem } from '../lib/types';
+import type { ExtraItem, ShopStatus } from '../lib/types';
 import { formatMoney } from '../lib/format';
 import { useCart } from '../context/CartContext';
 
@@ -17,7 +17,7 @@ const FRUITS = [
   'حليب بارد',
 ];
 
-const SIZES = [
+const DEFAULT_SIZES = [
   { label: 'وسط', basePrice: 30000 },
   { label: 'كبير', basePrice: 42000 },
 ];
@@ -28,21 +28,28 @@ const TEXTURES = ['خفيف', 'وسط', 'سميك'];
 interface Props {
   open: boolean;
   extras: ExtraItem[];
+  shopStatus?: ShopStatus | null;
   onClose: () => void;
   onAdded: (msg: string) => void;
 }
 
-export function CocktailBuilder({ open, extras, onClose, onAdded }: Props) {
+export function CocktailBuilder({ open, extras, shopStatus, onClose, onAdded }: Props) {
   const { addItem } = useCart();
+  const sizes = shopStatus?.customCocktailSizes?.length ? shopStatus.customCocktailSizes : DEFAULT_SIZES;
+  const includedFruits = shopStatus?.customCocktailIncludedFruits ?? 3;
+  const extraFruitPrice = shopStatus?.customCocktailExtraFruitPrice ?? 5000;
+
   const [selectedFruits, setSelectedFruits] = useState<string[]>(['فراولة', 'موز']);
   const [selectedExtras, setSelectedExtras] = useState<number[]>([]);
-  const [size, setSize] = useState(SIZES[0]);
+  const [sizeLabel, setSizeLabel] = useState(sizes[0].label);
   const [sugar, setSugar] = useState('عادي');
   const [ice, setIce] = useState('عادي');
   const [texture, setTexture] = useState('سميك');
   const [notes, setNotes] = useState('');
 
   if (!open) return null;
+
+  const activeSize = sizes.find((s) => s.label === sizeLabel) ?? sizes[0];
 
   const toggleFruit = (f: string) => {
     setSelectedFruits((prev) =>
@@ -55,16 +62,19 @@ export function CocktailBuilder({ open, extras, onClose, onAdded }: Props) {
   };
 
   const chosenExtras = extras.filter((e) => selectedExtras.includes(e.id));
-  const extraFruitCost = Math.max(selectedFruits.length - 3, 0) * 5000;
+  const extraFruitCost = Math.max(selectedFruits.length - includedFruits, 0) * extraFruitPrice;
   const extrasTotal = chosenExtras.reduce((s, e) => s + Number(e.price), 0);
-  const unitPrice = size.basePrice + extraFruitCost + extrasTotal;
+  const unitPrice = Number(activeSize.basePrice) + extraFruitCost + extrasTotal;
 
   const handleAdd = () => {
     if (selectedFruits.length === 0) return;
     addItem({
-      key: `custom-${size.label}-${selectedFruits.join(',')}-${selectedExtras.join(',')}-${sugar}-${ice}-${texture}-${notes}`,
+      key: `custom-${activeSize.label}-${selectedFruits.join(',')}-${selectedExtras.join(',')}-${sugar}-${ice}-${texture}-${notes}`,
+      kind: 'custom_cocktail',
+      fruits: selectedFruits,
+      extraIds: selectedExtras,
       name: `كوكتيل مصمّم (${selectedFruits.join(' + ')})`,
-      size: size.label,
+      size: activeSize.label,
       unitPrice,
       sugar,
       ice,
@@ -87,7 +97,9 @@ export function CocktailBuilder({ open, extras, onClose, onAdded }: Props) {
             </span>
             <div>
               <h2 className="text-lg font-extrabold text-[#173a1f]">صمّم كوكتيلك الخاص</h2>
-              <p className="text-xs text-[#5b695c]">اختر حتى 5 مكونات (+5,000 لكل مكون بعد الثالث)</p>
+              <p className="text-xs text-[#5b695c]">
+                اختر حتى 5 مكونات (+{formatMoney(extraFruitPrice)} لكل مكون بعد {includedFruits})
+              </p>
             </div>
           </div>
           <button
@@ -128,12 +140,12 @@ export function CocktailBuilder({ open, extras, onClose, onAdded }: Props) {
         <div className="mb-4">
           <div className="text-sm font-extrabold text-[#173a1f] mb-2">الحجم</div>
           <div className="grid grid-cols-2 gap-2.5">
-            {SIZES.map((s) => (
+            {sizes.map((s) => (
               <button
                 key={s.label}
-                onClick={() => setSize(s)}
+                onClick={() => setSizeLabel(s.label)}
                 className={`p-3 rounded-2xl border-2 text-center font-extrabold transition cursor-pointer ${
-                  size.label === s.label
+                  activeSize.label === s.label
                     ? 'bg-[#fff4e5] border-[#ff6b00] text-[#c74d00]'
                     : 'bg-[#fafbf7] border-[#e2e8d9] text-[#5b695c]'
                 }`}

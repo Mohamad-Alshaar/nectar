@@ -47,6 +47,7 @@ interface SettingsRow {
   invite_reward_type: 'percentage' | 'free_delivery';
   invite_reward_pct: number;
   stamp_goal: number;
+  default_delivery_fee?: number;
 }
 
 interface DailyReport {
@@ -120,6 +121,7 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
   const [sInvType, setSInvType] = useState<'percentage' | 'free_delivery'>('free_delivery');
   const [sInvPct, setSInvPct] = useState('0');
   const [sStampGoal, setSStampGoal] = useState('6');
+  const [sDeliveryFee, setSDeliveryFee] = useState('10000');
 
   // Menu Item Editor modal
   const [editItem, setEditItem] = useState<Partial<MenuItem> | null>(null);
@@ -177,6 +179,7 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
     setSInvType(s.invite_reward_type);
     setSInvPct(String(s.invite_reward_pct ?? 0));
     setSStampGoal(String(s.stamp_goal ?? 6));
+    setSDeliveryFee(String(s.default_delivery_fee ?? 10000));
   };
 
   const loadAll = useCallback(async () => {
@@ -269,6 +272,7 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
         p_invite_reward_type: sInvType,
         p_invite_reward_pct: Number(sInvPct || 0),
         p_stamp_goal: Math.max(Number(sStampGoal || 6), 1),
+        p_default_delivery_fee: Math.max(Number(sDeliveryFee || 0), 0),
       });
       await loadAll();
       notify('تم حفظ إعدادات المحل والدوام — ظهرت فوراً عند الزبائن!');
@@ -491,7 +495,12 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
     }
   };
 
-  const handleOrderAction = async (orderId: number, status: 'driver' | 'completed' | 'cancelled', driverId?: string) => {
+  const handleOrderAction = async (
+    orderId: number,
+    status: 'driver' | 'completed' | 'cancelled',
+    driverId?: string,
+    paidOverride?: number,
+  ) => {
     setBusy(true);
     try {
       await callRpc('update_order_status', {
@@ -499,6 +508,7 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
         p_order_id: orderId,
         p_new_status: status,
         p_driver_id: driverId || null,
+        p_paid: paidOverride !== undefined ? paidOverride : null,
       });
       await loadOrders();
       await loadAll();
@@ -571,6 +581,25 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
       });
       await loadAll();
       notify(u.is_blocked ? `تم فك الحظر عن «${u.name}»` : `تم حظر «${u.name}»`);
+    } catch (err) {
+      notify(translateError(err), 'err');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const redeemStampReward = async (u: CustomerUser) => {
+    const goal = bundle?.shopStatus.stampGoal ?? 6;
+    if (!window.confirm(`صرف مكافأة الأختام للزبون «${u.name}» وخصم ${goal} أختام؟`)) return;
+    setBusy(true);
+    try {
+      await callRpc('redeem_customer_stamp_reward', {
+        p_device_id: deviceId,
+        p_customer_id: u.id,
+        p_note: 'صرف مكافأة بطاقة الولاء',
+      });
+      await loadAll();
+      notify(`تم صرف مكافأة الأختام للزبون «${u.name}»!`);
     } catch (err) {
       notify(translateError(err), 'err');
     } finally {
@@ -900,6 +929,18 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="rounded-2xl bg-[#fafbf7] border-2 border-[#e2e8d9] p-4">
                 <label className="text-base font-extrabold text-[#173a1f] block mb-2">
+                  أجرة التوصيل الافتراضية (ل.س)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={sDeliveryFee}
+                  onChange={(e) => setSDeliveryFee(e.target.value)}
+                  className="w-full bg-white border-2 border-[#e2e8d9] rounded-xl px-4 py-3 text-xl font-black text-center"
+                />
+              </div>
+              <div className="rounded-2xl bg-[#fafbf7] border-2 border-[#e2e8d9] p-4">
+                <label className="text-base font-extrabold text-[#173a1f] block mb-2">
                   عدد الأختام للهدية المجانية
                 </label>
                 <input
@@ -1227,10 +1268,17 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
                       ))}
                       <button
                         disabled={busy}
-                        onClick={() => void handleOrderAction(o.id, 'completed')}
+                        onClick={() => void handleOrderAction(o.id, 'completed', undefined, Number(o.total))}
                         className="pop-btn-green px-4 py-2.5 rounded-xl font-extrabold text-sm cursor-pointer"
                       >
-                        تم التسليم ✓
+                        تم التسليم (مقبوض كاش) ✓
+                      </button>
+                      <button
+                        disabled={busy}
+                        onClick={() => void handleOrderAction(o.id, 'completed', undefined, Number(o.paid))}
+                        className="px-4 py-2.5 rounded-xl bg-[#fff8d6] border-2 border-[#f0c419] text-[#7c3f1c] font-extrabold text-sm cursor-pointer"
+                      >
+                        تسليم بالدين
                       </button>
                       <button
                         disabled={busy}
@@ -1351,16 +1399,27 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
                       {u.phone} • طلبات: {u.orders_count} • أختام: {u.stamps}
                     </div>
                   </div>
-                  <button
-                    disabled={busy}
-                    onClick={() => void toggleBlock(u)}
-                    className={`px-4 py-2.5 rounded-xl font-extrabold text-sm inline-flex items-center gap-1.5 cursor-pointer ${
-                      u.is_blocked ? 'bg-[#6ec425] text-[#112613]' : 'bg-[#ffe6ed] text-[#9b1c3f]'
-                    }`}
-                  >
-                    {u.is_blocked ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
-                    {u.is_blocked ? 'فك الحظر' : 'حظر الزبون'}
-                  </button>
+                  <div className="flex flex-wrap gap-2">
+                    {u.stamps >= (bundle?.shopStatus.stampGoal ?? 6) && (
+                      <button
+                        disabled={busy}
+                        onClick={() => void redeemStampReward(u)}
+                        className="pop-btn-orange px-4 py-2.5 rounded-xl font-extrabold text-sm cursor-pointer"
+                      >
+                        صرف مكافأة الأختام 🎁
+                      </button>
+                    )}
+                    <button
+                      disabled={busy}
+                      onClick={() => void toggleBlock(u)}
+                      className={`px-4 py-2.5 rounded-xl font-extrabold text-sm inline-flex items-center gap-1.5 cursor-pointer ${
+                        u.is_blocked ? 'bg-[#6ec425] text-[#112613]' : 'bg-[#ffe6ed] text-[#9b1c3f]'
+                      }`}
+                    >
+                      {u.is_blocked ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                      {u.is_blocked ? 'فك الحظر' : 'حظر الزبون'}
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

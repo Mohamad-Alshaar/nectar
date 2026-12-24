@@ -1,3 +1,14 @@
+export interface DeliveryArea {
+  id: number;
+  name: string;
+  fee: number;
+}
+
+export interface CustomCocktailSize {
+  label: string;
+  basePrice: number;
+}
+
 export interface ShopStatus {
   isOpen: boolean;
   effectiveStatus: 'open' | 'closed';
@@ -11,6 +22,11 @@ export interface ShopStatus {
   inviteRewardType: 'percentage' | 'free_delivery';
   inviteRewardPct: number;
   stampGoal: number;
+  defaultDeliveryFee?: number;
+  deliveryAreas?: DeliveryArea[];
+  customCocktailSizes?: CustomCocktailSize[];
+  customCocktailIncludedFruits?: number;
+  customCocktailExtraFruitPrice?: number;
 }
 
 export interface MenuSize {
@@ -86,10 +102,19 @@ export interface CustomerProfileResponse {
   invitedCount: number;
 }
 
+export type OrderItemKind = 'menu' | 'offer' | 'extra' | 'custom_cocktail';
+
 export interface CartItem {
   key: string;
+  kind: OrderItemKind;
+  itemId?: number;
+  offerId?: number;
+  extraId?: number;
+  extraIds?: number[];
+  fruits?: string[];
   name: string;
   size: string;
+  /** Display estimate only — server ALWAYS recalculates real price from DB! */
   unitPrice: number;
   qty: number;
   sugar?: string;
@@ -98,6 +123,46 @@ export interface CartItem {
   extras?: string[];
   notes?: string;
   isCustomCocktail?: boolean;
+}
+
+/** Strict payload sent to server RPCs — NO client unitPrice ever transmitted! */
+export interface ServerOrderItemPayload {
+  kind: OrderItemKind;
+  itemId?: number;
+  offerId?: number;
+  extraId?: number;
+  extraIds?: number[];
+  fruits?: string[];
+  size?: string;
+  qty: number;
+  sugar?: string;
+  ice?: string;
+  texture?: string;
+  notes?: string;
+}
+
+export function toServerItemPayload(item: CartItem): ServerOrderItemPayload {
+  const payload: ServerOrderItemPayload = {
+    kind: item.kind,
+    qty: item.qty,
+  };
+  if (item.kind === 'menu') {
+    payload.itemId = item.itemId;
+    payload.size = item.size;
+  } else if (item.kind === 'offer') {
+    payload.offerId = item.offerId;
+  } else if (item.kind === 'extra') {
+    payload.extraId = item.extraId;
+  } else if (item.kind === 'custom_cocktail') {
+    payload.size = item.size;
+    payload.fruits = item.fruits;
+  }
+  if (item.extraIds?.length) payload.extraIds = item.extraIds;
+  if (item.sugar) payload.sugar = item.sugar;
+  if (item.ice) payload.ice = item.ice;
+  if (item.texture) payload.texture = item.texture;
+  if (item.notes) payload.notes = item.notes;
+  return payload;
 }
 
 export interface OrderRecord {

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
-import { callRpc } from '../lib/supabase';
+import { callRpc, supabase } from '../lib/supabase';
 import type { CustomerProfileResponse, CustomerUser } from '../lib/types';
 
 interface CustomerContextValue {
@@ -9,12 +9,21 @@ interface CustomerContextValue {
   registerOrLogin: (name: string, phone: string, inviteCode?: string) => Promise<{ isNew: boolean }>;
   refreshProfile: () => Promise<void>;
   setLastOrderId: (id: number) => void;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 const CustomerContext = createContext<CustomerContextValue | null>(null);
 const CUST_KEY = 'nectar_customer_v1';
 const LAST_ORDER_KEY = 'nectar_last_order_id_v1';
+
+/** Ensures the browser holds a real signed Supabase JWT (via Anonymous Auth if not signed in). */
+async function ensureCustomerSession(): Promise<void> {
+  const { data } = await supabase.auth.getSession();
+  if (!data.session) {
+    const { error } = await supabase.auth.signInAnonymously();
+    if (error) throw error;
+  }
+}
 
 export function CustomerProvider({ children }: { children: ReactNode }) {
   const [customer, setCustomer] = useState<CustomerUser | null>(() => {
@@ -32,26 +41,27 @@ export function CustomerProvider({ children }: { children: ReactNode }) {
   });
 
   const refreshProfile = useCallback(async () => {
-    if (!customer?.id) return;
+    const { data } = await supabase.auth.getSession();
+    if (!data.session) return;
     try {
-      const res = await callRpc<CustomerProfileResponse>('get_customer_profile', {
-        p_customer_id: customer.id,
-      });
+      const res = await callRpc<CustomerProfileResponse>('get_customer_profile', {});
       setProfile(res);
       setCustomer(res.customer);
       localStorage.setItem(CUST_KEY, JSON.stringify(res.customer));
     } catch {
-      // Keep local customer state cleanly if network glitches
+      // Clear stale local customer if JWT doesn't own a customer row (e.g., staff session or pre-011 cache)
+      setProfile(null);
+      setCustomer(null);
+      localStorage.removeItem(CUST_KEY);
     }
-  }, [customer?.id]);
+  }, []);
 
   useEffect(() => {
-    if (customer?.id && !profile) {
-      void refreshProfile();
-    }
-  }, [customer?.id, profile, refreshProfile]);
+    void refreshProfile();
+  }, [refreshProfile]);
 
   const registerOrLogin = async (name: string, phone: string, inviteCode?: string) => {
+    await ensureCustomerSession();
     const res = await callRpc<{ isNew: boolean; customer: CustomerUser }>('register_customer', {
       p_name: name.trim(),
       p_phone: phone.trim(),
@@ -59,9 +69,7 @@ export function CustomerProvider({ children }: { children: ReactNode }) {
     });
     setCustomer(res.customer);
     localStorage.setItem(CUST_KEY, JSON.stringify(res.customer));
-    const prof = await callRpc<CustomerProfileResponse>('get_customer_profile', {
-      p_customer_id: res.customer.id,
-    });
+    const prof = await callRpc<CustomerProfileResponse>('get_customer_profile', {});
     setProfile(prof);
     return { isNew: res.isNew };
   };
@@ -71,10 +79,14 @@ export function CustomerProvider({ children }: { children: ReactNode }) {
     localStorage.setItem(LAST_ORDER_KEY, String(id));
   };
 
-  const logout = () => {
+  const logout = async () => {
     setCustomer(null);
     setProfile(null);
     localStorage.removeItem(CUST_KEY);
+    const { data } = await supabase.auth.getSession();
+    if (data.session?.user?.is_anonymous) {
+      await supabase.auth.signOut();
+    }
   };
 
   return (

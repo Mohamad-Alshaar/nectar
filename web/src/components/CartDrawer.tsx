@@ -4,7 +4,7 @@ import { useCart } from '../context/CartContext';
 import { useCustomer } from '../context/CustomerContext';
 import { callRpc, translateError } from '../lib/supabase';
 import { formatMoney } from '../lib/format';
-import type { OrderRecord, ShopStatus } from '../lib/types';
+import { toServerItemPayload, type OrderRecord, type ShopStatus } from '../lib/types';
 
 interface Props {
   open: boolean;
@@ -38,13 +38,16 @@ export function CartDrawer({ open, shopStatus, onClose, onRequireAuth, onOrderCr
   const [area, setArea] = useState('');
   const [addressDetail, setAddressDetail] = useState('');
   const [shopName, setShopName] = useState('');
-  const [deliveryFee] = useState(10000);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [result, setResult] = useState<OrderResult | null>(null);
 
   if (!open) return null;
 
+  const matchedArea = shopStatus?.deliveryAreas?.find(
+    (a) => a.name.trim().toLowerCase() === area.trim().toLowerCase(),
+  );
+  const serverBaseFee = matchedArea ? Number(matchedArea.fee) : Number(shopStatus?.defaultDeliveryFee ?? 10000);
   const isFirstOrderEligible = Boolean(
     profile?.eligibleForFirstOrderDiscount ??
       (shopStatus?.firstOrderDiscountOn && customer && customer.orders_count === 0),
@@ -52,7 +55,7 @@ export function CartDrawer({ open, shopStatus, onClose, onRequireAuth, onOrderCr
   const estimatedDiscount = isFirstOrderEligible
     ? Math.round(subtotal * ((shopStatus?.firstOrderDiscountPct ?? 0) / 100))
     : 0;
-  const effectiveFee = type === 'delivery' ? deliveryFee : 0;
+  const effectiveFee = type === 'delivery' ? serverBaseFee : 0;
   const estimatedTotal = Math.max(subtotal - estimatedDiscount, 0) + effectiveFee;
 
   const submitOrder = async () => {
@@ -60,6 +63,10 @@ export function CartDrawer({ open, shopStatus, onClose, onRequireAuth, onOrderCr
     if (!customer) {
       onClose();
       onRequireAuth();
+      return;
+    }
+    if (shopStatus && !shopStatus.isOpen) {
+      setError('عذراً، المحل مغلق حالياً ولا يستقبل طلبات جديدة.');
       return;
     }
     if (!items.length) return;
@@ -73,22 +80,11 @@ export function CartDrawer({ open, shopStatus, onClose, onRequireAuth, onOrderCr
       const res = await callRpc<OrderResult>('create_customer_order', {
         p_customer_id: customer.id,
         p_type: type,
-        p_items: items.map((i) => ({
-          name: i.name,
-          size: i.size,
-          unitPrice: i.unitPrice,
-          qty: i.qty,
-          sugar: i.sugar,
-          ice: i.ice,
-          texture: i.texture,
-          extras: i.extras,
-          notes: i.notes,
-        })),
+        p_items: items.map(toServerItemPayload),
         p_address_type: type === 'delivery' ? addressType : null,
         p_area: type === 'delivery' ? area.trim() : null,
         p_address_detail: type === 'delivery' ? addressDetail.trim() || null : null,
         p_shop_name: type === 'delivery' && addressType === 'محل' ? shopName.trim() || null : null,
-        p_delivery_fee: effectiveFee,
       });
       setResult(res);
       setLastOrderId(res.order.id);
@@ -317,10 +313,16 @@ export function CartDrawer({ open, shopStatus, onClose, onRequireAuth, onOrderCr
 
             <button
               onClick={submitOrder}
-              disabled={submitting}
+              disabled={submitting || (shopStatus !== null && !shopStatus.isOpen)}
               className="w-full pop-btn-orange font-display font-extrabold py-3.5 rounded-2xl text-base disabled:opacity-60 cursor-pointer"
             >
-              {customer ? (submitting ? 'جاري إرسال الطلب…' : 'تأكيد وإرسال الطلب') : 'سجّل دخولك أولاً لإتمام الطلب'}
+              {shopStatus && !shopStatus.isOpen
+                ? 'المحل مغلق حالياً'
+                : customer
+                  ? submitting
+                    ? 'جاري إرسال الطلب…'
+                    : 'تأكيد وإرسال الطلب'
+                  : 'سجّل دخولك أولاً لإتمام الطلب'}
             </button>
           </>
         )}
