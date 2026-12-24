@@ -1,30 +1,38 @@
 import type { MenuItem, OfferItem } from './types';
 
+const BASE = import.meta.env.BASE_URL;
+
+export function assetUrl(relPath: string): string {
+  const clean = relPath.replace(/^\/+/, '');
+  return `${BASE}${clean}`;
+}
+
 /**
  * Central mapping of Nectar assets placed in `web/public/images/`.
- * Images gracefully fall back to Boost-style color blocks until generated files are added.
+ * Uses Vite BASE_URL so paths work both locally (`/`) and on GitHub Pages (`/nectar/`).
  */
 export const STATIC_IMAGES = {
-  heroDrinks: '/images/hero-drinks.png',
-  customCocktailBanner: '/images/custom-cocktail-banner.png',
-  loyaltyCup: '/images/loyalty-card-cup.png',
-  staffBadge: '/images/pos-staff-badge.png',
+  heroDrinks: assetUrl('images/hero-drinks.png'),
+  customCocktailBanner: assetUrl('images/custom-cocktail-banner.png'),
+  loyaltyCup: assetUrl('images/loyalty-card-cup.png'),
+  staffBadge: assetUrl('images/pos-staff-badge.png'),
+  icon: assetUrl('icon.svg'),
 };
 
 export function getMenuImage(item: MenuItem): string {
   if (item.image_url) return item.image_url;
   const n = item.name;
-  if (n.includes('برتقال') || n.includes('جزر')) return '/images/menu-orange-carrot.png';
-  if (n.includes('كوكتيل نكتار')) return '/images/menu-nectar-cocktail.png';
-  if (n.includes('بروتين') || n.includes('شوكولا')) return '/images/menu-protein-smoothie.png';
-  if (n.includes('وافل') || n.includes('لوتس')) return '/images/menu-waffle-lotus.png';
+  if (n.includes('برتقال') || n.includes('جزر')) return assetUrl('images/menu-orange-carrot.png');
+  if (n.includes('كوكتيل نكتار')) return assetUrl('images/menu-nectar-cocktail.png');
+  if (n.includes('بروتين') || n.includes('شوكولا')) return assetUrl('images/menu-protein-smoothie.png');
+  if (n.includes('وافل') || n.includes('لوتس')) return assetUrl('images/menu-waffle-lotus.png');
   return STATIC_IMAGES.loyaltyCup;
 }
 
 export function getOfferImage(offer: OfferItem): string {
   if (offer.image_url) return offer.image_url;
-  if (offer.title.includes('الثنائي')) return '/images/offer-duo.png';
-  if (offer.title.includes('العائلية') || offer.type === 'package') return '/images/offer-family-pack.png';
+  if (offer.title.includes('الثنائي')) return assetUrl('images/offer-duo.png');
+  if (offer.title.includes('العائلية') || offer.type === 'package') return assetUrl('images/offer-family-pack.png');
   return STATIC_IMAGES.heroDrinks;
 }
 

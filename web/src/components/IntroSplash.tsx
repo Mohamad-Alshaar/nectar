@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { STATIC_IMAGES } from '../lib/media';
 
 interface Props {
   onDone: () => void;
@@ -34,7 +35,7 @@ export function IntroSplash({ onDone }: Props) {
       <div className="relative flex flex-col items-center gap-5 px-6 text-center">
         <div className="w-24 h-24 rounded-[2rem] bg-white shadow-[0_8px_0_#4a8d11] flex items-center justify-center anim-pop-in">
           <img
-            src="/icon.svg"
+            src={STATIC_IMAGES.icon}
             alt="نكتار"
             className="w-16 h-16 rounded-2xl"
           />
