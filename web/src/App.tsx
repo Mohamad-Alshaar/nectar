@@ -3,7 +3,8 @@ import { CartProvider } from './context/CartContext';
 import { CustomerProvider } from './context/CustomerContext';
 import { CustomerApp } from './pages/CustomerApp';
 import { AdminDashboard } from './pages/AdminDashboard';
-import { PlaceholderRolePage } from './components/PlaceholderRolePage';
+import { PosCashier } from './pages/PosCashier';
+import { DriverApp } from './pages/DriverApp';
 
 export default function App() {
   return (
@@ -12,27 +13,9 @@ export default function App() {
         <HashRouter>
           <Routes>
             <Route path="/" element={<CustomerApp />} />
-            <Route
-              path="/pos"
-              element={
-                <PlaceholderRolePage
-                  title="واجهة الكاشير (POS)"
-                  stepLabel="الخطوة F2"
-                  description="شاشة البيع السريع داخل المحل مع تعديل السعر حسب الصلاحية والدفع الجزئي/الدين وطباعة الفاتورة الحرارية 80mm."
-                />
-              }
-            />
+            <Route path="/pos" element={<PosCashier />} />
             <Route path="/admin" element={<AdminDashboard />} />
-            <Route
-              path="/driver"
-              element={
-                <PlaceholderRolePage
-                  title="واجهة شب التوصيل"
-                  stepLabel="الخطوة F4"
-                  description="عرض الطلبات المسندة للشب فقط مع العنوان والمبلغ المطلوب وتأكيد التسليم والتحصيل."
-                />
-              }
-            />
+            <Route path="/driver" element={<DriverApp />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </HashRouter>
