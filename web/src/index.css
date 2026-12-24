@@ -1,0 +1,206 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Alexandria", system-ui, -apple-system, sans-serif;
+  --font-body: "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+
+  /* Boost-inspired Nectar Palette */
+  --color-boost-green: #6ec425;
+  --color-boost-green-dark: #4f9612;
+  --color-boost-forest: #173a1f;
+  --color-boost-orange: #ff6b00;
+  --color-boost-orange-dark: #dc5200;
+  --color-boost-mango: #ffd000;
+  --color-boost-berry: #ec2a6e;
+  --color-boost-cream: #fafbf7;
+  --color-boost-sand: #f1f4ea;
+  --color-boost-ink: #182218;
+  --color-boost-muted: #5b695c;
+  --color-boost-line: #e2e8d9;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+  }
+  html,
+  body {
+    font-family: "IBM Plex Sans Arabic", system-ui, -apple-system, sans-serif;
+    background-color: #fafbf7;
+    color: #182218;
+    direction: rtl;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: "Alexandria", system-ui, -apple-system, sans-serif;
+  }
+}
+
+/* Tactile playful pop-card shadow (zero AI glow!) */
+.pop-shadow {
+  box-shadow: 0 5px 0 #173a1f14;
+}
+
+.pop-btn-green {
+  background-color: #6ec425;
+  color: #112613;
+  box-shadow: 0 4px 0 #4a8d11;
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.12s ease, background-color 0.15s ease;
+}
+.pop-btn-green:hover:not(:disabled) {
+  background-color: #77d12b;
+  transform: translateY(-1px);
+}
+.pop-btn-green:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #4a8d11;
+}
+
+.pop-btn-orange {
+  background-color: #ff6b00;
+  color: #ffffff;
+  box-shadow: 0 4px 0 #c74d00;
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.12s ease, background-color 0.15s ease;
+}
+.pop-btn-orange:hover:not(:disabled) {
+  background-color: #ff7a1a;
+  transform: translateY(-1px);
+}
+.pop-btn-orange:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #c74d00;
+}
+
+.pop-btn-dark {
+  background-color: #173a1f;
+  color: #ffffff;
+  box-shadow: 0 4px 0 #0c2111;
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.12s ease;
+}
+.pop-btn-dark:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+.pop-btn-dark:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 2px 0 #0c2111;
+}
+
+/* =====================================================================
+ * Opening Splash & Juicy Micro-Animations
+ * ===================================================================== */
+@keyframes nectar-pop-in {
+  0% { opacity: 0; transform: scale(0.7) translateY(18px) rotate(-4deg); }
+  65% { opacity: 1; transform: scale(1.06) translateY(-4px) rotate(1deg); }
+  100% { opacity: 1; transform: scale(1) translateY(0) rotate(0deg); }
+}
+
+@keyframes nectar-rise {
+  0% { opacity: 0; transform: translateY(28px) scale(0.97); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes nectar-curtain-up {
+  0% { transform: translateY(0%); }
+  100% { transform: translateY(-102%); }
+}
+
+@keyframes nectar-float {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-8px) rotate(0.8deg); }
+}
+
+@keyframes nectar-marquee {
+  0% { transform: translateX(0%); }
+  100% { transform: translateX(50%); }
+}
+
+@keyframes nectar-progress {
+  0% { width: 0%; }
+  100% { width: 100%; }
+}
+
+.anim-pop-in {
+  animation: nectar-pop-in 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-rise {
+  animation: nectar-rise 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.anim-curtain-exit {
+  animation: nectar-curtain-up 0.65s cubic-bezier(0.77, 0, 0.175, 1) forwards;
+}
+
+.anim-float {
+  animation: nectar-float 4.8s ease-in-out infinite;
+}
+
+.anim-marquee {
+  animation: nectar-marquee 22s linear infinite;
+}
+
+.anim-progress {
+  animation: nectar-progress 1.15s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.reveal-on-scroll {
+  opacity: 0;
+  transform: translateY(26px) scale(0.985);
+  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.reveal-on-scroll.is-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+/* Stacked deck card fly-out transitions */
+.deck-card {
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.38s ease, box-shadow 0.35s ease;
+  will-change: transform, opacity;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.deck-card.is-dragging {
+  transition: none;
+  cursor: grabbing;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-pop-in, .anim-rise, .anim-float, .anim-marquee, .anim-progress, .anim-curtain-exit {
+    animation: none !important;
+  }
+  .reveal-on-scroll {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .deck-card {
+    transition: none !important;
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@media print {
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-only-80mm {
+    width: 80mm !important;
+    margin: 0 auto !important;
+    padding: 4mm !important;
+    color: #000 !important;
+    background: #fff !important;
+  }
+}

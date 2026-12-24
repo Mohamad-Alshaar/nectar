@@ -1,0 +1,47 @@
+import { createClient } from '@supabase/supabase-js';
+
+export const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL as string;
+export const SUPABASE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string;
+
+export const supabase = createClient(SUPABASE_URL, SUPABASE_KEY);
+
+/**
+ * Typed RPC caller using Supabase REST endpoints so errors surface cleanly in Arabic UI.
+ */
+export async function callRpc<T>(fnName: string, params: Record<string, unknown> = {}): Promise<T> {
+  const { data, error } = await supabase.rpc(fnName, params);
+  if (error) {
+    throw new Error(error.message || `خطأ في تنفيذ العملية (${fnName})`);
+  }
+  return data as T;
+}
+
+const ERROR_MESSAGES: Record<string, string> = {
+  customer_blocked: 'عذراً، هذا الحساب محظور ولا يمكنه إنشاء طلبات جديدة. يرجى التواصل مع المحل.',
+  customer_not_found: 'لم يتم العثور على حساب الزبون. يرجى تسجيل الدخول مجدداً.',
+  items_required: 'السلة فارغة — أضف صنفاً واحداً على الأقل.',
+  subtotal_must_be_positive: 'يجب أن يكون مجموع الطلب أكبر من صفر.',
+  manual_price_override_forbidden: 'هذا الجهاز لا يملك صلاحية تعديل السعر يدوياً.',
+  device_not_authorized: 'هذا الجهاز غير مصرّح له بهذه العملية.',
+  pos_permission_required: 'هذا الجهاز لا يملك صلاحية الكاشير (POS).',
+  orders_permission_required: 'هذا الجهاز لا يملك صلاحية إدارة الطلبات.',
+  debts_permission_required: 'هذا الجهاز لا يملك صلاحية دفتر الديون.',
+  daily_report_permission_required: 'هذا الجهاز لا يملك صلاحية الجرد اليومي.',
+  menu_permission_required: 'هذا الجهاز لا يملك صلاحية تعديل المنيو.',
+  owner_role_required: 'هذه العملية متاحة للمعلم الرئيسي فقط.',
+  order_not_found: 'الطلب غير موجود أو لا يخص هذا الحساب.',
+  order_already_closed: 'هذا الطلب مغلق مسبقاً ولا يمكن تعديل حالته.',
+  order_not_assigned_to_driver: 'هذا الطلب غير مسند لهذا الشب.',
+  order_not_completed: 'يمكن تقييم الطلب بعد تسليمه واكتماله فقط.',
+  payment_exceeds_total_debt: 'المبلغ المدخل أكبر من إجمالي الدين المتبقي.',
+  driver_not_found: 'شب التوصيل المحدد غير موجود.',
+  driver_id_required: 'يرجى اختيار شب التوصيل أولاً.',
+};
+
+export function translateError(raw: unknown): string {
+  const msg = raw instanceof Error ? raw.message : String(raw);
+  for (const [code, arabic] of Object.entries(ERROR_MESSAGES)) {
+    if (msg.includes(code)) return arabic;
+  }
+  return msg;
+}

@@ -1,0 +1,891 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>نكتار - Nectar | معاينة تجريبية للباك إند</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #0f1117;
+      --card: #181b24;
+      --card-2: #1f2330;
+      --border: #2a3042;
+      --text: #f3f5fa;
+      --muted: #9aa4b8;
+      --accent: #ff9d2e;
+      --accent-2: #ff5f6d;
+      --green: #22c55e;
+      --red: #ef4444;
+      --blue: #38bdf8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Cairo", system-ui, sans-serif;
+      background: radial-gradient(circle at top right, #261b18 0%, var(--bg) 42%);
+      color: var(--text);
+      line-height: 1.55;
+      padding-bottom: 100px;
+    }
+    .wrap {
+      max-width: 980px;
+      margin: 0 auto;
+      padding: 16px;
+    }
+    .banner-note {
+      background: rgba(255, 157, 46, 0.12);
+      border: 1px dashed rgba(255, 157, 46, 0.45);
+      color: #ffd099;
+      padding: 10px 14px;
+      border-radius: 12px;
+      font-size: 13px;
+      margin-bottom: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    header {
+      background: linear-gradient(135deg, #211820, #171d29);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      padding: 20px;
+      margin-bottom: 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 28px;
+      font-weight: 800;
+      background: linear-gradient(90deg, var(--accent), var(--accent-2));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .brand p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 14px;
+      border: 1px solid var(--border);
+      background: var(--card-2);
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .dot.open { background: var(--green); box-shadow: 0 0 10px var(--green); }
+    .dot.closed { background: var(--red); box-shadow: 0 0 10px var(--red); }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 18px;
+    }
+    .tab-btn {
+      background: var(--card);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 10px 16px;
+      border-radius: 12px;
+      font-family: inherit;
+      font-weight: 700;
+      font-size: 14px;
+      cursor: pointer;
+      transition: .15s;
+    }
+    .tab-btn.active {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #111;
+      border-color: transparent;
+    }
+    .panel { display: none; }
+    .panel.active { display: block; }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 16px;
+      margin-bottom: 14px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: 14px;
+    }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin: 10px 0 14px;
+    }
+    .chip {
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-family: inherit;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .chip.active {
+      background: var(--accent);
+      color: #111;
+      border-color: transparent;
+      font-weight: 700;
+    }
+    .item-title { font-size: 17px; font-weight: 800; margin: 0 0 4px; }
+    .item-cat { font-size: 12px; color: var(--accent); font-weight: 700; }
+    .item-desc { font-size: 13px; color: var(--muted); margin: 6px 0 10px; }
+    .meta { display: flex; gap: 10px; font-size: 12px; color: #cbd5e1; margin-bottom: 10px; flex-wrap: wrap; }
+    .tag { background: #23283a; padding: 2px 8px; border-radius: 8px; }
+    .size-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--card-2);
+      padding: 7px 10px;
+      border-radius: 10px;
+      margin-top: 6px;
+      font-size: 13px;
+    }
+    button.primary {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      color: #111;
+      border: none;
+      border-radius: 10px;
+      padding: 8px 14px;
+      font-family: inherit;
+      font-weight: 800;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button.secondary {
+      background: var(--card-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 14px;
+      font-family: inherit;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.55; cursor: not-allowed; }
+    input, select, textarea {
+      width: 100%;
+      background: var(--card-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-family: inherit;
+      font-size: 14px;
+      margin-top: 4px;
+      margin-bottom: 10px;
+    }
+    label { font-size: 13px; color: var(--muted); font-weight: 700; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    @media (max-width: 600px) { .row { grid-template-columns: 1fr; } }
+    .badge-ok { color: #86efac; font-weight: 700; }
+    .badge-warn { color: #fcd34d; font-weight: 700; }
+    .badge-err { color: #fca5a5; font-weight: 700; }
+    .stamp-bar {
+      display: flex;
+      gap: 8px;
+      margin: 10px 0;
+      flex-wrap: wrap;
+    }
+    .stamp {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 2px dashed var(--border);
+      font-size: 18px;
+      color: var(--muted);
+    }
+    .stamp.filled {
+      background: linear-gradient(135deg, var(--accent), var(--accent-2));
+      border: none;
+      color: #111;
+      font-weight: 800;
+    }
+    .cart-bar {
+      position: fixed;
+      bottom: 14px;
+      left: 16px;
+      right: 16px;
+      max-width: 948px;
+      margin: 0 auto;
+      background: #1d2230ee;
+      backdrop-filter: blur(10px);
+      border: 1px solid var(--accent);
+      border-radius: 16px;
+      padding: 12px 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+    }
+    .toast {
+      position: fixed;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #161b26;
+      border: 1px solid var(--accent);
+      color: var(--text);
+      padding: 10px 18px;
+      border-radius: 12px;
+      font-size: 14px;
+      font-weight: 700;
+      z-index: 999;
+      display: none;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      direction: ltr;
+      display: inline-block;
+    }
+    pre.debug {
+      background: #0d1016;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      overflow: auto;
+      font-size: 12px;
+      direction: ltr;
+      text-align: left;
+      max-height: 240px;
+    }
+  </style>
+</head>
+<body>
+  <div id="toast" class="toast"></div>
+
+  <div class="wrap">
+    <div class="banner-note">
+      <span>🧪 <strong>معاينة تجريبية مؤقتة (Prototype)</strong> — متصلة لايف بقاعدة بيانات Supabase الحقيقية للمراحل 0–3. لا تؤثر على شغل الباك إند أبداً ويمكن حذفها لما يجهز الفرونت الرسمي.</span>
+      <span id="rt-badge" class="badge-warn">Realtime: جاري الاتصال…</span>
+    </div>
+
+    <header>
+      <div class="brand">
+        <h1>نكتار - Nectar</h1>
+        <p id="shop-meta">جاري تحميل حالة المحل وساعات العمل…</p>
+      </div>
+      <div>
+        <div class="status-pill">
+          <span id="status-dot" class="dot"></span>
+          <span id="status-text">جاري الفحص…</span>
+        </div>
+        <div id="discount-note" style="font-size:12px;color:#ffd099;margin-top:6px;text-align:center;"></div>
+      </div>
+    </header>
+
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="menu">🍹 المنيو</button>
+      <button class="tab-btn" data-tab="offers">🎁 العروض والإضافات</button>
+      <button class="tab-btn" data-tab="account">👤 حسابي والولاء</button>
+      <button class="tab-btn" data-tab="cart">🛒 السلة والطلب (<span id="cart-count-tab">0</span>)</button>
+      <button class="tab-btn" data-tab="track">📦 تتبّع الطلب</button>
+    </nav>
+
+    <!-- MENU TAB -->
+    <section id="tab-menu" class="panel active">
+      <div class="card">
+        <div style="font-weight:800;font-size:15px;">الأقسام</div>
+        <div id="cat-chips" class="chips"></div>
+        <div style="font-weight:800;font-size:15px;margin-top:8px;">مزاجي اليوم؟ ✨</div>
+        <div id="mood-chips" class="chips"></div>
+      </div>
+      <div id="menu-grid" class="grid"></div>
+    </section>
+
+    <!-- OFFERS & EXTRAS TAB -->
+    <section id="tab-offers" class="panel">
+      <div class="card">
+        <h3 style="margin-top:0;">🎁 العروض والباقات الفعّالة</h3>
+        <div id="offers-grid" class="grid"></div>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0;">➕ الإضافات المدفوعة</h3>
+        <div id="extras-grid" class="grid"></div>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0;">📞 أرقام التواصل المباشر</h3>
+        <div id="contacts-list"></div>
+      </div>
+    </section>
+
+    <!-- ACCOUNT / LOYALTY TAB -->
+    <section id="tab-account" class="panel">
+      <div class="card">
+        <h3 style="margin-top:0;">تسجيل أو دخول الزبون برقم الهاتف</h3>
+        <div class="row">
+          <div>
+            <label>الاسم</label>
+            <input id="reg-name" placeholder="مثال: محمد" />
+          </div>
+          <div>
+            <label>رقم الهاتف</label>
+            <input id="reg-phone" placeholder="مثال: 0988112233" />
+          </div>
+        </div>
+        <label>كود دعوة صديق (اختياري — يعطيك مكافأة أول طلب)</label>
+        <input id="reg-invite" placeholder="مثال: NCA6AB36" style="text-transform:uppercase;" />
+        <div style="display:flex;gap:10px;flex-wrap:wrap;">
+          <button class="primary" onclick="registerOrLogin()">تسجيل / دخول</button>
+          <button class="secondary" onclick="logoutCustomer()">تسجيل خروج محلي</button>
+        </div>
+      </div>
+
+      <div id="profile-card" class="card" style="display:none;">
+        <h3 style="margin-top:0;">بطاقة الولاء والأختام</h3>
+        <div id="profile-info"></div>
+        <div id="stamp-bar" class="stamp-bar"></div>
+        <div id="profile-badges" style="margin-top:8px;font-size:14px;"></div>
+      </div>
+    </section>
+
+    <!-- CART / ORDER TAB -->
+    <section id="tab-cart" class="panel">
+      <div class="card">
+        <h3 style="margin-top:0;">🛒 محتويات السلة</h3>
+        <div id="cart-items"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">تفاصيل الطلب</h3>
+        <div id="cart-user-warn" class="badge-warn" style="margin-bottom:10px;"></div>
+        <div class="row">
+          <div>
+            <label>نوع الاستلام</label>
+            <select id="ord-type" onchange="toggleDeliveryFields()">
+              <option value="delivery">توصيل (Delivery)</option>
+              <option value="pickup">استلام من المحل (Pickup)</option>
+            </select>
+          </div>
+          <div id="delivery-fee-wrap">
+            <label>أجرة التوصيل التجريبية (ل.س)</label>
+            <input id="ord-fee" type="number" value="10000" min="0" />
+          </div>
+        </div>
+        <div id="delivery-fields">
+          <div class="row">
+            <div>
+              <label>نوع العنوان</label>
+              <select id="ord-addr-type">
+                <option value="بيت">بيت</option>
+                <option value="محل">محل</option>
+              </select>
+            </div>
+            <div>
+              <label>المنطقة</label>
+              <input id="ord-area" placeholder="مثال: وسط المدينة" value="وسط المدينة" />
+            </div>
+          </div>
+          <label>تفاصيل العنوان</label>
+          <input id="ord-detail" placeholder="الشارع، البناء، الطابق…" />
+        </div>
+
+        <button class="primary" id="submit-order-btn" onclick="submitOrder()" style="width:100%;padding:12px;font-size:15px;">
+          تأكيد الطلب وإرساله إلى Supabase 🚀
+        </button>
+
+        <div id="order-result" style="margin-top:14px;"></div>
+      </div>
+    </section>
+
+    <!-- TRACKING TAB -->
+    <section id="tab-track" class="panel">
+      <div class="card">
+        <h3 style="margin-top:0;">📦 تتبّع الطلب لايف</h3>
+        <div class="row">
+          <div>
+            <label>رقم الطلب (Order ID)</label>
+            <input id="trk-order-id" type="number" placeholder="مثال: 1" />
+          </div>
+          <div>
+            <label>رقم الزبون (Customer ID)</label>
+            <input id="trk-cust-id" type="number" placeholder="يُملأ تلقائياً بعد الدخول" />
+          </div>
+        </div>
+        <button class="primary" onclick="trackOrder()">جلب حالة الطلب الآن</button>
+        <div id="track-result" style="margin-top:14px;"></div>
+      </div>
+    </section>
+  </div>
+
+  <div class="cart-bar">
+    <div>
+      <strong id="cart-bar-summary">السلة فاضية</strong>
+      <div style="font-size:12px;color:var(--muted);">الخصم والمكافآت تُحسب على السيرفر تلقائياً</div>
+    </div>
+    <button class="primary" onclick="switchTab('cart')">افتح السلة</button>
+  </div>
+
+  <script>
+    const SUPABASE_URL = "https://eovbbdispfgduokaxnkm.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_w_vTb_lDTNU2_-s2aV-IMw_1ixJEcPQ";
+
+    const headers = {
+      apikey: SUPABASE_KEY,
+      Authorization: "Bearer " + SUPABASE_KEY,
+      "Content-Type": "application/json",
+    };
+
+    const state = {
+      catalog: { menu: [], extras: [], offers: [], contacts: [], shopStatus: {} },
+      selectedCategory: "",
+      selectedMood: "",
+      cart: [],
+      customer: JSON.parse(localStorage.getItem("nectar_customer") || "null"),
+      lastOrderId: localStorage.getItem("nectar_last_order") || "",
+    };
+
+    function fmt(n) {
+      return Number(n || 0).toLocaleString("en-US") + " ل.س";
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.style.display = "block";
+      clearTimeout(window._tt);
+      window._tt = setTimeout(() => { el.style.display = "none"; }, 2800);
+    }
+
+    async function rpc(name, body = {}) {
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        const msg = data?.message || data?.error || `HTTP ${res.status}`;
+        throw new Error(msg);
+      }
+      return data;
+    }
+
+    function switchTab(tab) {
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+      document.querySelectorAll(".panel").forEach(p => p.classList.toggle("active", p.id === "tab-" + tab));
+      if (tab === "cart") renderCart();
+      if (tab === "account" && state.customer) loadProfile(state.customer.id);
+      if (tab === "track" && state.customer) {
+        document.getElementById("trk-cust-id").value = state.customer.id;
+        if (state.lastOrderId && !document.getElementById("trk-order-id").value) {
+          document.getElementById("trk-order-id").value = state.lastOrderId;
+        }
+      }
+    }
+
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    function toggleDeliveryFields() {
+      const isDelivery = document.getElementById("ord-type").value === "delivery";
+      document.getElementById("delivery-fields").style.display = isDelivery ? "block" : "none";
+      document.getElementById("delivery-fee-wrap").style.display = isDelivery ? "block" : "none";
+    }
+
+    async function loadHome() {
+      try {
+        const data = await rpc("get_home_catalog");
+        state.catalog = data;
+        renderShopStatus(data.shopStatus);
+        renderFilters();
+        renderMenu();
+        renderOffersAndExtras();
+      } catch (err) {
+        showToast("خطأ بالتحميل: " + err.message);
+      }
+    }
+
+    function renderShopStatus(s) {
+      const dot = document.getElementById("status-dot");
+      const text = document.getElementById("status-text");
+      dot.className = "dot " + (s.isOpen ? "open" : "closed");
+      text.textContent = s.isOpen ? "المحل مفتوح الآن" : "المحل مغلق حالياً";
+      document.getElementById("shop-meta").textContent =
+        `الدوام: ${s.openTime} – ${s.closeTime} (${s.timezone}) • الساعة الآن: ${s.currentLocalTime}`;
+      document.getElementById("discount-note").textContent =
+        s.firstOrderDiscountOn ? `🎉 خصم أول طلب: ${s.firstOrderDiscountPct}% على الأصناف فقط` : "";
+    }
+
+    function renderFilters() {
+      const menu = state.catalog.menu || [];
+      const cats = [...new Set(menu.map(i => i.category))];
+      const moods = [...new Set(menu.flatMap(i => i.mood_tags || []))];
+
+      const catEl = document.getElementById("cat-chips");
+      catEl.innerHTML =
+        `<button class="chip ${!state.selectedCategory ? "active" : ""}" onclick="setCategory('')">الكل</button>` +
+        cats.map(c => `<button class="chip ${state.selectedCategory === c ? "active" : ""}" onclick="setCategory('${c}')">${c}</button>`).join("");
+
+      const moodEl = document.getElementById("mood-chips");
+      moodEl.innerHTML =
+        `<button class="chip ${!state.selectedMood ? "active" : ""}" onclick="setMood('')">الكل</button>` +
+        moods.map(m => `<button class="chip ${state.selectedMood === m ? "active" : ""}" onclick="setMood('${m}')">${m}</button>`).join("");
+    }
+
+    async function setCategory(cat) {
+      state.selectedCategory = cat;
+      renderFilters();
+      await fetchFilteredMenu();
+    }
+
+    async function setMood(mood) {
+      state.selectedMood = mood;
+      renderFilters();
+      await fetchFilteredMenu();
+    }
+
+    async function fetchFilteredMenu() {
+      const items = await rpc("get_menu", {
+        p_category: state.selectedCategory || null,
+        p_mood: state.selectedMood || null,
+        p_only_available: false,
+      });
+      renderMenu(items);
+    }
+
+    function renderMenu(overrideItems) {
+      const items = overrideItems || state.catalog.menu || [];
+      const grid = document.getElementById("menu-grid");
+      if (!items.length) {
+        grid.innerHTML = `<div class="card">ما في أصناف مطابقة للفلتر الحالي.</div>`;
+        return;
+      }
+      grid.innerHTML = items.map(item => `
+        <div class="card" style="opacity:${item.out_of_stock ? 0.55 : 1}">
+          <div class="item-cat">${item.category} ${item.out_of_stock ? "• <span class='badge-err'>غير متوفر</span>" : ""}</div>
+          <h3 class="item-title">${item.name}</h3>
+          <div class="item-desc">${item.ingredients || ""}</div>
+          <div class="meta">
+            ${item.calories != null ? `<span class="tag">🔥 ${item.calories} سعرة</span>` : ""}
+            ${item.protein != null ? `<span class="tag">💪 ${item.protein}g بروتين</span>` : ""}
+            ${(item.mood_tags || []).map(t => `<span class="tag">#${t}</span>`).join("")}
+          </div>
+          ${(item.sizes || []).map(sz => `
+            <div class="size-row">
+              <span><strong>${sz.label}</strong> — ${fmt(sz.price)}</span>
+              <button class="primary" ${item.out_of_stock ? "disabled" : ""}
+                onclick='addToCart(${JSON.stringify({ id: item.id, name: item.name, size: sz.label, unitPrice: Number(sz.price) }).replace(/'/g, "&#39;")})'>
+                + أضف
+              </button>
+            </div>
+          `).join("")}
+        </div>
+      `).join("");
+    }
+
+    function renderOffersAndExtras() {
+      const offers = state.catalog.offers || [];
+      document.getElementById("offers-grid").innerHTML = offers.map(o => `
+        <div class="card" style="background:var(--card-2);margin:0;">
+          <div class="item-cat">${o.type === "offer" ? "عرض خاص" : "باقة"}</div>
+          <h4 class="item-title">${o.title}</h4>
+          <div class="item-desc">${o.description || ""}</div>
+          <div>
+            ${o.old_price ? `<span style="text-decoration:line-through;color:var(--muted);margin-left:8px;font-size:13px;">${fmt(o.old_price)}</span>` : ""}
+            <strong style="color:var(--accent);font-size:16px;">${fmt(o.price)}</strong>
+          </div>
+          <button class="primary" style="margin-top:10px;width:100%;"
+            onclick='addToCart(${JSON.stringify({ id: "offer_" + o.id, name: o.title, size: o.type, unitPrice: Number(o.price) }).replace(/'/g, "&#39;")})'>
+            + أضف العرض للسلة
+          </button>
+        </div>
+      `).join("") || "<p>لا توجد عروض حالياً.</p>";
+
+      const extras = state.catalog.extras || [];
+      document.getElementById("extras-grid").innerHTML = extras.map(e => `
+        <div class="size-row">
+          <span><strong>${e.name}</strong> — ${fmt(e.price)}</span>
+          <button class="secondary"
+            onclick='addToCart(${JSON.stringify({ id: "extra_" + e.id, name: "إضافة: " + e.name, size: "إضافة", unitPrice: Number(e.price) }).replace(/'/g, "&#39;")})'>
+            + أضف
+          </button>
+        </div>
+      `).join("");
+
+      const contacts = state.catalog.contacts || [];
+      document.getElementById("contacts-list").innerHTML = contacts.map(c =>
+        `<div class="size-row"><strong>${c.label}</strong><span class="mono">${c.phone}</span></div>`
+      ).join("");
+    }
+
+    function addToCart(entry) {
+      const existing = state.cart.find(c => c.id === entry.id && c.size === entry.size);
+      if (existing) existing.qty += 1;
+      else state.cart.push({ ...entry, qty: 1, sugar: "عادي", ice: "وسط" });
+      updateCartUI();
+      showToast(`أُضيف "${entry.name}" (${entry.size}) إلى السلة`);
+    }
+
+    function changeQty(idx, delta) {
+      state.cart[idx].qty += delta;
+      if (state.cart[idx].qty <= 0) state.cart.splice(idx, 1);
+      updateCartUI();
+      renderCart();
+    }
+
+    function updateCartUI() {
+      const count = state.cart.reduce((s, c) => s + c.qty, 0);
+      const sub = state.cart.reduce((s, c) => s + c.unitPrice * c.qty, 0);
+      document.getElementById("cart-count-tab").textContent = count;
+      document.getElementById("cart-bar-summary").textContent =
+        count ? `${count} صنف بالسلة • المجموع قبل الخصم: ${fmt(sub)}` : "السلة فاضية";
+    }
+
+    function renderCart() {
+      const el = document.getElementById("cart-items");
+      const warn = document.getElementById("cart-user-warn");
+      warn.innerHTML = state.customer
+        ? `<span class="badge-ok">✓ مسجّل دخول باسم: ${state.customer.name} (ID: ${state.customer.id})</span>`
+        : `⚠️ لازم تسجّل دخول من تبويب <strong>"حسابي والولاء"</strong> قبل إرسال الطلب.`;
+
+      if (!state.cart.length) {
+        el.innerHTML = `<p style="color:var(--muted);">السلة فاضية حالياً — أضف أصناف من تبويب المنيو.</p>`;
+        return;
+      }
+      const sub = state.cart.reduce((s, c) => s + c.unitPrice * c.qty, 0);
+      el.innerHTML = state.cart.map((c, idx) => `
+        <div class="size-row">
+          <div>
+            <strong>${c.name}</strong> <span style="color:var(--muted);">(${c.size})</span>
+            <div style="font-size:12px;color:var(--accent);">${fmt(c.unitPrice)} × ${c.qty} = ${fmt(c.unitPrice * c.qty)}</div>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <button class="secondary" onclick="changeQty(${idx}, -1)">-</button>
+            <strong>${c.qty}</strong>
+            <button class="secondary" onclick="changeQty(${idx}, 1)">+</button>
+          </div>
+        </div>
+      `).join("") + `<div style="margin-top:12px;font-weight:800;">مجموع الأصناف (Subtotal): ${fmt(sub)}</div>`;
+    }
+
+    async function registerOrLogin() {
+      const name = document.getElementById("reg-name").value.trim();
+      const phone = document.getElementById("reg-phone").value.trim();
+      const invite = document.getElementById("reg-invite").value.trim();
+      if (!name || !phone) return showToast("أدخل الاسم ورقم الهاتف");
+
+      try {
+        const res = await rpc("register_customer", {
+          p_name: name,
+          p_phone: phone,
+          p_invite_code: invite || null,
+        });
+        state.customer = res.customer;
+        localStorage.setItem("nectar_customer", JSON.stringify(res.customer));
+        showToast(res.isNew ? "أهلاً بك! تم إنشاء حسابك بنجاح" : "تم تسجيل دخولك لحسابك الموجود");
+        await loadProfile(res.customer.id);
+      } catch (err) {
+        showToast("خطأ: " + err.message);
+      }
+    }
+
+    function logoutCustomer() {
+      state.customer = null;
+      localStorage.removeItem("nectar_customer");
+      document.getElementById("profile-card").style.display = "none";
+      showToast("تم تسجيل الخروج محلياً");
+    }
+
+    async function loadProfile(id) {
+      try {
+        const p = await rpc("get_customer_profile", { p_customer_id: Number(id) });
+        state.customer = p.customer;
+        localStorage.setItem("nectar_customer", JSON.stringify(p.customer));
+        document.getElementById("profile-card").style.display = "block";
+        document.getElementById("profile-info").innerHTML = `
+          <div class="size-row"><span>الاسم</span><strong>${p.customer.name}</strong></div>
+          <div class="size-row"><span>رقم الزبون (ID)</span><strong class="mono">${p.customer.id}</strong></div>
+          <div class="size-row"><span>الهاتف</span><strong class="mono">${p.customer.phone}</strong></div>
+          <div class="size-row"><span>كود الدعوة الخاص فيك</span><strong class="mono" style="color:var(--accent);font-size:16px;">${p.customer.invite_code}</strong></div>
+          <div class="size-row"><span>عدد طلباتك</span><strong>${p.customer.orders_count}</strong></div>
+          <div class="size-row"><span>الأصدقاء يلي سجلوا بكودك</span><strong>${p.invitedCount}</strong></div>
+        `;
+        const goal = p.stampGoal || 6;
+        const stamps = p.customer.stamps || 0;
+        let bar = "";
+        for (let i = 1; i <= goal; i++) {
+          bar += `<div class="stamp ${i <= stamps ? "filled" : ""}">${i <= stamps ? "★" : i}</div>`;
+        }
+        document.getElementById("stamp-bar").innerHTML = bar;
+        document.getElementById("profile-badges").innerHTML = `
+          <div>${p.eligibleForFirstOrderDiscount ? `<span class="badge-ok">🎉 مؤهل لخصم أول طلب (${p.firstOrderDiscountPct}% على الأصناف فقط)</span>` : `<span style="color:var(--muted);">خصم أول طلب استُهلك أو غير فعّال.</span>`}</div>
+          <div>${p.stampRewardReady ? `<span class="badge-ok">🏆 بطاقة الأختام مكتملة وجاهزة للمكافأة!</span>` : `باقي <strong>${p.stampsRemaining}</strong> ختم للمكافأة.`}</div>
+          ${p.customer.is_blocked ? `<div class="badge-err">⛔ هذا الحساب محظور ولا يمكنه إرسال طلبات.</div>` : ""}
+        `;
+      } catch (err) {
+        showToast("خطأ بتحميل الحساب: " + err.message);
+      }
+    }
+
+    async function submitOrder() {
+      if (!state.customer) {
+        switchTab("account");
+        return showToast("سجّل دخولك أولاً");
+      }
+      if (!state.cart.length) return showToast("السلة فاضية");
+
+      const type = document.getElementById("ord-type").value;
+      const fee = Number(document.getElementById("ord-fee").value || 0);
+      const btn = document.getElementById("submit-order-btn");
+      btn.disabled = true;
+      btn.textContent = "جاري إرسال الطلب…";
+
+      try {
+        const res = await rpc("create_customer_order", {
+          p_customer_id: state.customer.id,
+          p_type: type,
+          p_items: state.cart.map(c => ({
+            name: c.name,
+            size: c.size,
+            unitPrice: c.unitPrice,
+            qty: c.qty,
+            sugar: c.sugar,
+            ice: c.ice,
+          })),
+          p_address_type: type === "delivery" ? document.getElementById("ord-addr-type").value : null,
+          p_area: type === "delivery" ? document.getElementById("ord-area").value : null,
+          p_address_detail: type === "delivery" ? document.getElementById("ord-detail").value : null,
+          p_delivery_fee: type === "delivery" ? fee : 0,
+        });
+
+        const o = res.order;
+        const b = res.discountBreakdown;
+        state.lastOrderId = String(o.id);
+        localStorage.setItem("nectar_last_order", state.lastOrderId);
+        state.cart = [];
+        updateCartUI();
+        renderCart();
+
+        document.getElementById("order-result").innerHTML = `
+          <div class="card" style="background:#13261d;border-color:#22c55e;">
+            <div class="badge-ok" style="font-size:17px;">✅ وصل طلبك بنجاح! رقم الطلب: #${o.id}</div>
+            <div class="size-row"><span>مجموع الأصناف (Subtotal)</span><strong>${fmt(o.subtotal)}</strong></div>
+            <div class="size-row"><span>خصم أول طلب (على الأصناف فقط)</span><strong>- ${fmt(b.firstOrderDiscount)}</strong></div>
+            <div class="size-row"><span>أجور التوصيل ${b.inviteRewardApplied === "free_delivery" ? "(مكافأة دعوة مجانية!)" : ""}</span><strong>${fmt(o.delivery_fee)}</strong></div>
+            <div class="size-row"><span>الإجمالي النهائي المحسوب بالسيرفر</span><strong style="color:#86efac;font-size:17px;">${fmt(o.total)}</strong></div>
+            <div class="size-row"><span>أختامك الآن</span><strong>${res.loyalty.stamps} / ${res.loyalty.stampGoal}</strong></div>
+            <button class="primary" style="margin-top:10px;" onclick="switchTab('track');trackOrder();">تتبّع طلبي الآن 📦</button>
+          </div>
+        `;
+        showToast("تم إنشاء الطلب #" + o.id + " بنجاح!");
+      } catch (err) {
+        document.getElementById("order-result").innerHTML =
+          `<div class="card" style="background:#2b1518;border-color:#ef4444;"><span class="badge-err">⛔ فشل الطلب: ${err.message}</span></div>`;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "تأكيد الطلب وإرساله إلى Supabase 🚀";
+      }
+    }
+
+    const STATUS_LABELS = {
+      prep: "👨‍🍳 قيد التحضير",
+      driver: "🛵 مع شب التوصيل",
+      completed: "✅ مكتمل",
+      cancelled: "❌ ملغى",
+    };
+
+    async function trackOrder() {
+      const orderId = Number(document.getElementById("trk-order-id").value);
+      const custId = Number(document.getElementById("trk-cust-id").value);
+      if (!orderId || !custId) return showToast("أدخل رقم الطلب ورقم الزبون");
+
+      try {
+        const t = await rpc("get_order_tracking", { p_order_id: orderId, p_customer_id: custId });
+        document.getElementById("track-result").innerHTML = `
+          <div class="card" style="background:var(--card-2);">
+            <div style="font-size:20px;font-weight:800;margin-bottom:8px;">
+              طلب #${t.id} — ${STATUS_LABELS[t.status] || t.status}
+            </div>
+            <div class="size-row"><span>المجموع الفرعي</span><strong>${fmt(t.subtotal)}</strong></div>
+            <div class="size-row"><span>الخصم</span><strong>${fmt(t.discount)}</strong></div>
+            <div class="size-row"><span>التوصيل</span><strong>${fmt(t.deliveryFee)}</strong></div>
+            <div class="size-row"><span>الإجمالي</span><strong style="color:var(--accent);">${fmt(t.total)}</strong></div>
+            <details style="margin-top:10px;">
+              <summary style="cursor:pointer;color:var(--muted);font-size:13px;">عرض استجابة JSON الكاملة</summary>
+              <pre class="debug">${JSON.stringify(t, null, 2)}</pre>
+            </details>
+          </div>
+        `;
+      } catch (err) {
+        document.getElementById("track-result").innerHTML =
+          `<div class="card" style="background:#2b1518;border-color:#ef4444;"><span class="badge-err">⛔ ${err.message}</span></div>`;
+      }
+    }
+
+    // Optional Realtime subscription check via supabase-js CDN
+    function initRealtime() {
+      const badge = document.getElementById("rt-badge");
+      if (!window.supabase) {
+        badge.textContent = "Realtime: مكتبة غير محملة (الطلبات شغّالة)";
+        return;
+      }
+      try {
+        const client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+        client.channel("nectar-preview")
+          .on("postgres_changes", { event: "*", schema: "public", table: "menu_items" }, () => {
+            showToast("⚡ تحديث لحظي للمنيو!");
+            loadHome();
+          })
+          .on("postgres_changes", { event: "*", schema: "public", table: "settings" }, () => {
+            showToast("⚡ تحديث لحظي لإعدادات المحل!");
+            loadHome();
+          })
+          .subscribe(status => {
+            if (status === "SUBSCRIBED") {
+              badge.className = "badge-ok";
+              badge.textContent = "● Realtime متصل لايف";
+            } else {
+              badge.className = "badge-warn";
+              badge.textContent = "Realtime: " + status;
+            }
+          });
+      } catch {
+        badge.textContent = "Realtime: غير متاح بالمتصفح";
+      }
+    }
+
+    // Init
+    loadHome();
+    updateCartUI();
+    if (state.customer) {
+      document.getElementById("reg-name").value = state.customer.name;
+      document.getElementById("reg-phone").value = state.customer.phone;
+      loadProfile(state.customer.id);
+    }
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1/dist/umd/supabase.min.js" onload="initRealtime()" onerror="initRealtime()"></script>
+</body>
+</html>

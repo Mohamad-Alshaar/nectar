@@ -1,2 +1,40 @@
-# nectar
-Nectar (نكتار) — Supabase Backend + React PWA Juice Bar App
+# نكتار — Nectar 🍹
+
+نظام متكامل لمحل عصائر طبيعية، كوكتيلات، عصائر جيم وطاقة، قشاطي، ووافل وبوظة.
+مبني بـ **Supabase (PostgreSQL + Realtime + RPC + RLS)** في الباك إند، و **React + Vite + TypeScript + Tailwind CSS v4 (PWA)** في الفرونت إند.
+
+---
+
+## المميزات الحالية
+
+### الباك إند (`sql/` + `supabase/`)
+- **12 جدولاً** مع **Row Level Security (RLS)** مفعّل على الجميع.
+- **مزامنة لحظية (Realtime)** على `orders`, `menu_items`, `settings`.
+- **دوال RPC آمنة** تشمل:
+  - قراءة المنيو، حالة المحل (مفتوح/مغلق حسب التوقيت وساعات العمل)، الإضافات، العروض، والتواصل.
+  - تسجيل الزبون، كود الدعوة (`invite_code`)، نظام الأختام، و**خصم أول طلبية على `subtotal` فقط**.
+  - الكاشير (POS) مع صلاحية تعديل السعر اليدوي (`manualPriceOverride`) وسجل الرقابة.
+  - دورة حياة الطلب (`prep → driver → completed / cancelled`) وعزل شب التوصيل.
+  - **فاتورة حرارية 80mm** جاهزة للطباعة + تقييم الزبون (1–5 نجوم).
+  - ترحيل تلقائي للجرد اليومي (`daily_reports`) والديون (`debts`) ومنع تكرار المبيعات عند سداد الديون القديمة.
+  - حظر الزبائن (`is_blocked`) وبنية إشعارات **FCM** (`supabase/functions/send-push-fcm/`).
+- دليل الربط الكامل: [`API_GUIDE.md`](./API_GUIDE.md).
+
+### الواجهة الأمامية (`web/` — PWA)
+- تصميم حيوي مستوحى من **Boost Juice** بألوان الفواكه الطبيعية وخطوط **Alexandria** + **IBM Plex Sans Arabic**.
+- **10 صور فوتوغرافية** مخصّصة داخل `web/public/images/`.
+- **أنيميشن افتتاحي (Intro Splash)** + **شريط حركة مستمر (Marquee)** + **بطاقات منيو متراكبة قابلة للسحب (Swipeable Stacked Card Deck)** تُسحب لتكشف الصنف التالي خلفها.
+- **مصمّم الكوكتيل الخاص** + السلة وإتمام الطلب + بطاقة الولاء والأختام + تتبّع الطلب لايف والتقييم.
+
+---
+
+## التشغيل المحلي
+
+```bash
+cd web
+cp .env.example .env   # أضف VITE_SUPABASE_URL و VITE_SUPABASE_PUBLISHABLE_KEY
+npm install
+npm run dev
+```
+
+*(تم تأجيل تفعيل إشعارات FCM الفعلية لما بعد اكتمال الواجهات — الطابور في قاعدة البيانات جاهز.)*

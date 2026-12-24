@@ -1,0 +1,19 @@
+{
+  "name": "نكتار - Nectar",
+  "short_name": "نكتار",
+  "description": "عصائر طبيعية، كوكتيلات، جيم وطاقة، قشاطي، ووافل وبوظة",
+  "start_url": "/",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "ar",
+  "background_color": "#fafbf7",
+  "theme_color": "#6ec425",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
