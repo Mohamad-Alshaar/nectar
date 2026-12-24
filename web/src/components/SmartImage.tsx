@@ -9,13 +9,11 @@ interface Props {
   fallbackBg?: string;
   fallbackLabel?: string;
   darkFallback?: boolean;
+  /** Melts pure-white studio cutout backgrounds smoothly into tinted card backdrops. */
+  blendCutout?: boolean;
+  eager?: boolean;
 }
 
-/**
- * Displays a studio photo from `web/public/images/`.
- * If the image file has not been added yet, renders a clean Boost-style
- * color-blocked slot showing the target filename for effortless handoff.
- */
 export function SmartImage({
   src,
   alt,
@@ -24,6 +22,8 @@ export function SmartImage({
   fallbackBg = 'bg-[#f1f4ea]',
   fallbackLabel,
   darkFallback = false,
+  blendCutout = false,
+  eager = false,
 }: Props) {
   const [failed, setFailed] = useState(false);
   const fileName = src.split('/').pop() ?? '';
@@ -64,9 +64,9 @@ export function SmartImage({
       <img
         src={src}
         alt={alt}
-        loading="lazy"
+        loading={eager ? 'eager' : 'lazy'}
         onError={() => setFailed(true)}
-        className={`w-full h-full ${imgClassName}`}
+        className={`w-full h-full ${imgClassName} ${blendCutout ? 'mix-blend-multiply' : ''}`}
       />
     </div>
   );

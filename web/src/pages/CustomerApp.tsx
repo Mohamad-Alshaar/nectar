@@ -237,20 +237,20 @@ export function CustomerApp() {
 
       {/* Crisp White Navbar */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b-2 border-[#e2e8d9]">
-        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+        <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2">
           <button
             onClick={() => setTab('home')}
-            className="flex items-center gap-2.5 cursor-pointer"
+            className="flex items-center gap-2 cursor-pointer min-w-0"
           >
-            <div className="w-10 h-10 rounded-2xl bg-[#6ec425] flex items-center justify-center shadow-[0_3px_0_#4a8d11]">
-              <span className="font-display font-black text-[#112613] text-lg">ن</span>
+            <div className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-2xl bg-[#6ec425] flex items-center justify-center shadow-[0_3px_0_#4a8d11]">
+              <span className="font-display font-black text-[#112613] text-base sm:text-lg">ن</span>
             </div>
-            <div className="text-right">
-              <div className="font-display font-black text-xl leading-none text-[#173a1f]">
+            <div className="text-right min-w-0">
+              <div className="font-display font-black text-lg sm:text-xl leading-none text-[#173a1f] whitespace-nowrap">
                 نكتار <span className="text-[#6ec425]">.</span>
               </div>
-              <div className="flex items-center gap-1.5 text-[11px] text-[#5b695c] font-semibold mt-0.5">
-                <span className={`w-2 h-2 rounded-full ${realtimeLive ? 'bg-[#6ec425]' : 'bg-[#ffd000]'}`} />
+              <div className="flex items-center gap-1 text-[10px] sm:text-[11px] text-[#5b695c] font-semibold mt-0.5 whitespace-nowrap">
+                <span className={`w-1.5 h-1.5 sm:w-2 sm:h-2 shrink-0 rounded-full ${realtimeLive ? 'bg-[#6ec425]' : 'bg-[#ffd000]'}`} />
                 {s ? `${s.openTime} – ${s.closeTime}` : 'NECTAR'}
               </div>
             </div>
@@ -313,9 +313,9 @@ export function CustomerApp() {
             )}
             <button
               onClick={() => setCartOpen(true)}
-              className="pop-btn-orange inline-flex items-center gap-2 px-4 py-2 rounded-full font-display font-extrabold text-sm cursor-pointer"
+              className="pop-btn-orange shrink-0 inline-flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-full font-display font-extrabold text-xs sm:text-sm cursor-pointer whitespace-nowrap"
             >
-              <ShoppingBag className="w-4 h-4" />
+              <ShoppingBag className="w-4 h-4 shrink-0" />
               <span>{count > 0 ? `${count} • ${formatMoney(subtotal)}` : 'السلة'}</span>
             </button>
           </div>
@@ -363,6 +363,7 @@ export function CustomerApp() {
                   fallbackBg="bg-[#5bb018]"
                   fallbackLabel="صورة الهيرو الرئيسية (أكواب عصائر نكتار)"
                   darkFallback
+                  eager
                   className="w-full h-full anim-float"
                   imgClassName="object-cover"
                 />
@@ -517,8 +518,9 @@ export function CustomerApp() {
                               alt={item.name}
                               fallbackBg={th.bg}
                               fallbackLabel={item.name}
-                              className="w-full aspect-square p-2"
-                              imgClassName="object-contain drop-shadow-md"
+                              blendCutout
+                              className="w-full aspect-square p-3"
+                              imgClassName="object-contain"
                             />
                             <span
                               className={`absolute top-3 right-3 px-2.5 py-1 rounded-full text-[10px] font-extrabold ${th.badge}`}
@@ -738,6 +740,7 @@ export function CustomerApp() {
                   alt="نادي نكتار"
                   fallbackBg="bg-[#eef7e4]"
                   fallbackLabel="كوب الولاء"
+                  blendCutout
                   className="w-20 h-20 rounded-2xl shrink-0"
                   imgClassName="object-contain p-1"
                 />
@@ -839,12 +842,12 @@ export function CustomerApp() {
                     </div>
                   </div>
 
-                  <div className="bg-[#fff9e0] border-2 border-[#ffd000] rounded-2xl p-4 flex items-center justify-between gap-3">
-                    <div>
+                  <div className="bg-[#fff9e0] border-2 border-[#ffd000] rounded-2xl p-4 flex items-center justify-between gap-2 min-w-0">
+                    <div className="min-w-0">
                       <div className="text-xs font-bold text-[#7c3f1c]">
                         كود الدعوة الخاص فيك ({profile?.invitedCount ?? 0} دعوة)
                       </div>
-                      <div dir="ltr" className="font-mono text-xl font-black text-[#173a1f] text-right">
+                      <div dir="ltr" className="font-mono text-lg sm:text-xl font-black text-[#173a1f] text-right truncate">
                         {customer.invite_code}
                       </div>
                     </div>
@@ -855,7 +858,7 @@ export function CustomerApp() {
                         showToast('تم نسخ كود الدعوة');
                         setTimeout(() => setCopiedCode(false), 1800);
                       }}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#173a1f] text-white text-xs font-bold cursor-pointer"
+                      className="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#173a1f] text-white text-xs font-bold cursor-pointer whitespace-nowrap"
                     >
                       {copiedCode ? <Check className="w-4 h-4 text-[#b4f26b]" /> : <Copy className="w-4 h-4" />}
                       نسخ
@@ -896,13 +899,13 @@ export function CustomerApp() {
                 </div>
               ) : (
                 <>
-                  <div className="flex gap-2">
+                  <div className="flex gap-2 w-full min-w-0">
                     <input
                       type="number"
                       value={trackIdInput}
                       onChange={(e) => setTrackIdInput(e.target.value)}
                       placeholder="رقم الطلب (مثال: 6)"
-                      className="flex-1 rounded-xl bg-[#fafbf7] border-2 border-[#e2e8d9] px-3 py-2.5 text-sm outline-none focus:border-[#6ec425]"
+                      className="flex-1 min-w-0 w-full rounded-xl bg-[#fafbf7] border-2 border-[#e2e8d9] px-3 py-2.5 text-sm outline-none focus:border-[#6ec425]"
                     />
                     <button
                       onClick={() => {
@@ -910,7 +913,7 @@ export function CustomerApp() {
                         if (id) void fetchOrderTracking(id, customer.id);
                       }}
                       disabled={trackBusy}
-                      className="pop-btn-orange font-display font-extrabold px-5 rounded-xl text-sm cursor-pointer disabled:opacity-60"
+                      className="shrink-0 pop-btn-orange font-display font-extrabold px-4 sm:px-5 rounded-xl text-sm cursor-pointer disabled:opacity-60 whitespace-nowrap"
                     >
                       {trackBusy ? '…' : 'بحث'}
                     </button>

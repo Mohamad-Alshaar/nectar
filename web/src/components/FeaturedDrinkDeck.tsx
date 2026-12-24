@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Flame, Dumbbell, Plus, Hand } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Flame, Dumbbell, Plus, Hand, Play, Pause } from 'lucide-react';
 import type { MenuItem } from '../lib/types';
 import { getCategoryTheme, getMenuImage } from '../lib/media';
 import { formatMoney } from '../lib/format';
@@ -11,22 +11,24 @@ interface Props {
 }
 
 const ACCENT_BACKDROPS = [
-  { panel: 'bg-[#fff0dc]', border: 'border-[#ff9d4d]', accent: '#ff6b00', badge: 'bg-[#ff6b00] text-white' },
-  { panel: 'bg-[#fdebf2]', border: 'border-[#f472a1]', accent: '#ec2a6e', badge: 'bg-[#ec2a6e] text-white' },
-  { panel: 'bg-[#eaf7da]', border: 'border-[#7ec937]', accent: '#4f9612', badge: 'bg-[#173a1f] text-[#b4f26b]' },
-  { panel: 'bg-[#fff8d6]', border: 'border-[#f0c419]', accent: '#b88200', badge: 'bg-[#7c3f1c] text-[#ffe9b3]' },
+  { panel: 'bg-[#fff0dc]', border: 'border-[#ff9d4d]', accent: '#d95400', badge: 'bg-[#ff6b00] text-white' },
+  { panel: 'bg-[#fdebf2]', border: 'border-[#f472a1]', accent: '#c91c59', badge: 'bg-[#ec2a6e] text-white' },
+  { panel: 'bg-[#eaf7da]', border: 'border-[#7ec937]', accent: '#2c6610', badge: 'bg-[#173a1f] text-[#b4f26b]' },
+  { panel: 'bg-[#fff8d6]', border: 'border-[#f0c419]', accent: '#7c3f1c', badge: 'bg-[#7c3f1c] text-[#ffe9b3]' },
 ];
 
 /**
- * World-class interactive stacked card deck:
- * Drag/swipe or tap arrows so the top drink card glides & tilts away,
- * smoothly pulling the next drink card up from behind it.
+ * Responsive swipeable stacked card deck:
+ * - Mobile (< lg): Image + title + calories + protein + size add buttons + arrows ALL fit in ONE viewport.
+ * - Desktop (lg+): Editorial 2-column showcase with spacious card stack.
+ * - Auto-play is OFF by default so drinks never flip away while the customer is reading or ordering.
  */
 export function FeaturedDrinkDeck({ items, onAdd }: Props) {
   const [activeIndex, setActiveIndex] = useState(0);
   const [dragX, setDragX] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [leavingDir, setLeavingDir] = useState<'left' | 'right' | null>(null);
+  const [autoPlay, setAutoPlay] = useState(false);
   const startXRef = useRef<number | null>(null);
   const total = items.length;
 
@@ -37,20 +39,22 @@ export function FeaturedDrinkDeck({ items, onAdd }: Props) {
     window.setTimeout(() => {
       setActiveIndex((prev) => (prev + (dir === 'left' ? 1 : -1) + total) % total);
       setLeavingDir(null);
-    }, 280);
+    }, 260);
   };
 
-  // Gentle auto-play when idle so the user immediately sees the depth motion
   useEffect(() => {
-    if (total <= 1 || dragging || leavingDir) return;
-    const timer = window.setInterval(() => advance('left'), 5200);
+    if (!autoPlay || total <= 1 || dragging || leavingDir) return;
+    const timer = window.setInterval(() => advance('left'), 4800);
     return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [total, dragging, leavingDir, activeIndex]);
+  }, [autoPlay, total, dragging, leavingDir, activeIndex]);
 
   if (!total) return null;
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Allow clicking buttons inside the card without triggering drag capture
+    if ((e.target as HTMLElement).closest('button')) return;
+    setAutoPlay(false);
     startXRef.current = e.clientX;
     setDragging(true);
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -64,9 +68,9 @@ export function FeaturedDrinkDeck({ items, onAdd }: Props) {
   const onPointerUp = () => {
     if (!dragging) return;
     setDragging(false);
-    if (dragX < -75) {
+    if (dragX < -65) {
       advance('left');
-    } else if (dragX > 75) {
+    } else if (dragX > 65) {
       advance('right');
     } else {
       setDragX(0);
@@ -79,11 +83,22 @@ export function FeaturedDrinkDeck({ items, onAdd }: Props) {
 
   return (
     <section
-      className={`rounded-[2.25rem] border-2 ${activeStyle.border} ${activeStyle.panel} p-5 sm:p-8 lg:p-10 transition-colors duration-500 pop-shadow overflow-hidden`}
+      className={`rounded-[2rem] border-2 ${activeStyle.border} ${activeStyle.panel} p-4 sm:p-6 lg:p-9 transition-colors duration-500 pop-shadow overflow-hidden`}
     >
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-        {/* Right Column (RTL): Active drink info & controls */}
-        <div className="lg:col-span-5 space-y-4 text-right order-2 lg:order-1">
+      {/* Top compact bar (shows on mobile & desktop) */}
+      <div className="flex items-center justify-between gap-2 mb-4 lg:hidden">
+        <span className={`px-3 py-1 rounded-full text-[11px] font-extrabold ${activeStyle.badge}`}>
+          {String((activeIndex % total) + 1).padStart(2, '0')} / {String(total).padStart(2, '0')} • مختارات نكتار
+        </span>
+        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#5b695c]">
+          <Hand className="w-3.5 h-3.5" />
+          اسحب للتبديل
+        </span>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-8 items-center">
+        {/* Desktop Right Column (RTL): Editorial drink info & controls */}
+        <div className="hidden lg:block lg:col-span-5 space-y-4 text-right">
           <div className="flex items-center gap-2 flex-wrap">
             <span className={`px-3 py-1 rounded-full text-xs font-extrabold ${activeStyle.badge}`}>
               الأكثر مبيعاً • {String((activeIndex % total) + 1).padStart(2, '0')} / {String(total).padStart(2, '0')}
@@ -98,7 +113,7 @@ export function FeaturedDrinkDeck({ items, onAdd }: Props) {
             <div className="text-xs font-black" style={{ color: activeStyle.accent }}>
               {activeItem.category}
             </div>
-            <h2 className="text-2xl sm:text-4xl font-black text-[#173a1f] leading-tight">
+            <h2 className="text-3xl xl:text-4xl font-black text-[#173a1f] leading-tight">
               {activeItem.name}
             </h2>
             {activeItem.ingredients && (
@@ -123,14 +138,13 @@ export function FeaturedDrinkDeck({ items, onAdd }: Props) {
             )}
           </div>
 
-          {/* Quick add buttons for active drink sizes */}
           <div className="flex flex-wrap gap-2 pt-1">
             {(activeItem.sizes ?? []).map((sz) => (
               <button
                 key={sz.label}
                 disabled={activeItem.out_of_stock}
                 onClick={() => onAdd(activeItem, sz.label, Number(sz.price))}
-                className="pop-btn-orange inline-flex items-center gap-2 px-4 py-2.5 rounded-full font-display font-extrabold text-xs sm:text-sm cursor-pointer disabled:opacity-45"
+                className="pop-btn-orange inline-flex items-center gap-2 px-4 py-2.5 rounded-full font-display font-extrabold text-sm cursor-pointer disabled:opacity-45"
               >
                 <Plus className="w-4 h-4" />
                 {sz.label} • {formatMoney(sz.price)}
@@ -138,31 +152,37 @@ export function FeaturedDrinkDeck({ items, onAdd }: Props) {
             ))}
           </div>
 
-          {/* Navigation Arrows + Progress dots */}
-          <div className="flex items-center gap-3 pt-3">
+          <div className="flex items-center gap-2.5 pt-3">
             <button
-              onClick={() => advance('right')}
+              onClick={() => { setAutoPlay(false); advance('right'); }}
               aria-label="الصنف السابق"
               className="w-11 h-11 rounded-full bg-white border-2 border-[#173a1f]/15 hover:border-[#173a1f] flex items-center justify-center text-[#173a1f] cursor-pointer transition"
             >
               <ChevronRight className="w-5 h-5" />
             </button>
             <button
-              onClick={() => advance('left')}
+              onClick={() => { setAutoPlay(false); advance('left'); }}
               aria-label="الصنف التالي"
               className="w-11 h-11 rounded-full bg-[#173a1f] hover:bg-[#0f2915] flex items-center justify-center text-white cursor-pointer transition"
             >
               <ChevronLeft className="w-5 h-5" />
             </button>
-
-            <div className="flex items-center gap-1.5 mr-2">
+            <button
+              onClick={() => setAutoPlay((p) => !p)}
+              title={autoPlay ? 'إيقاف التقليب التلقائي' : 'تشغيل التقليب التلقائي'}
+              className="px-3 h-11 rounded-full bg-white border-2 border-[#173a1f]/15 hover:border-[#173a1f] inline-flex items-center gap-1.5 text-xs font-extrabold text-[#173a1f] cursor-pointer"
+            >
+              {autoPlay ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              {autoPlay ? 'إيقاف' : 'تلقائي'}
+            </button>
+            <div className="flex items-center gap-1.5 mr-1">
               {items.map((it, idx) => (
                 <button
                   key={it.id}
-                  onClick={() => setActiveIndex(idx)}
+                  onClick={() => { setAutoPlay(false); setActiveIndex(idx); }}
                   aria-label={it.name}
                   className={`h-2.5 rounded-full transition-all duration-300 cursor-pointer ${
-                    idx === activeIndex % total ? 'w-8 bg-[#173a1f]' : 'w-2.5 bg-[#173a1f]/25 hover:bg-[#173a1f]/50'
+                    idx === activeIndex % total ? 'w-7 bg-[#173a1f]' : 'w-2.5 bg-[#173a1f]/25 hover:bg-[#173a1f]/50'
                   }`}
                 />
               ))}
@@ -170,9 +190,9 @@ export function FeaturedDrinkDeck({ items, onAdd }: Props) {
           </div>
         </div>
 
-        {/* Left Column (RTL): Swipeable Stacked Card Deck */}
-        <div className="lg:col-span-7 order-1 lg:order-2 flex justify-center">
-          <div className="relative w-full max-w-[360px] sm:max-w-[400px] h-[360px] sm:h-[420px]">
+        {/* Stacked Card Deck (unified self-contained card on mobile, sleek photo deck on desktop!) */}
+        <div className="lg:col-span-7 flex flex-col items-center">
+          <div className="relative w-full max-w-[340px] sm:max-w-[400px] h-[445px] sm:h-[455px] lg:h-[420px]">
             {[2, 1, 0].map((offset) => {
               const idx = (activeIndex + offset) % total;
               const item = items[idx];
@@ -184,25 +204,25 @@ export function FeaturedDrinkDeck({ items, onAdd }: Props) {
 
               if (isFront) {
                 if (leavingDir === 'left') {
-                  transform = 'translateX(-125%) rotate(-14deg) scale(0.92)';
+                  transform = 'translateX(-122%) rotate(-12deg) scale(0.92)';
                   opacity = 0;
                 } else if (leavingDir === 'right') {
-                  transform = 'translateX(125%) rotate(14deg) scale(0.92)';
+                  transform = 'translateX(122%) rotate(12deg) scale(0.92)';
                   opacity = 0;
                 } else {
-                  const rot = dragX * 0.045;
+                  const rot = dragX * 0.04;
                   transform = `translateX(${dragX}px) rotate(${rot}deg) scale(1)`;
                 }
               } else if (offset === 1) {
-                const lift = leavingDir || Math.abs(dragX) > 40 ? 0.99 : 0.93;
-                const shiftX = leavingDir ? 0 : -26;
-                const shiftY = leavingDir ? 0 : 14;
-                const tilt = leavingDir ? 0 : -5;
+                const lift = leavingDir || Math.abs(dragX) > 40 ? 0.99 : 0.94;
+                const shiftX = leavingDir ? 0 : -14;
+                const shiftY = leavingDir ? 0 : 12;
+                const tilt = leavingDir ? 0 : -4;
                 transform = `translate(${shiftX}px, ${shiftY}px) rotate(${tilt}deg) scale(${lift})`;
-                opacity = 0.96;
+                opacity = 0.94;
               } else {
-                transform = 'translate(-48px, 28px) rotate(-10deg) scale(0.86)';
-                opacity = 0.72;
+                transform = 'translate(-26px, 22px) rotate(-8deg) scale(0.88)';
+                opacity = 0.65;
               }
 
               return (
@@ -217,34 +237,116 @@ export function FeaturedDrinkDeck({ items, onAdd }: Props) {
                     opacity,
                     zIndex: 30 - offset * 10,
                   }}
-                  className={`deck-card absolute inset-0 rounded-[2rem] bg-white border-2 border-[#e2e8d9] shadow-[0_18px_40px_rgba(23,58,31,0.16)] overflow-hidden flex flex-col ${
+                  className={`deck-card absolute inset-0 rounded-[1.85rem] bg-white border-2 border-[#e2e8d9] shadow-[0_14px_32px_rgba(23,58,31,0.14)] overflow-hidden flex flex-col ${
                     isFront ? 'cursor-grab' : 'pointer-events-none'
                   } ${isFront && dragging ? 'is-dragging' : ''}`}
                 >
-                  <div className={`relative flex-1 ${th.bg} flex items-center justify-center p-4`}>
+                  {/* Image container with min-h-0 so it NEVER crushes or clips the footer! */}
+                  <div className={`relative flex-1 min-h-0 ${th.bg} flex items-center justify-center p-3`}>
                     <SmartImage
                       src={getMenuImage(item)}
                       alt={item.name}
-                      fallbackBg={th.bg}
+                      fallbackBg="bg-transparent"
                       fallbackLabel={item.name}
-                      className="w-full h-full"
-                      imgClassName="object-contain drop-shadow-xl pointer-events-none"
+                      blendCutout
+                      eager
+                      className="w-full h-full flex items-center justify-center"
+                      imgClassName="object-contain pointer-events-none"
                     />
-                    <span className={`absolute top-4 right-4 px-3 py-1 rounded-full text-[11px] font-extrabold ${th.badge}`}>
-                      {th.label}
+                    <span className={`absolute top-3 right-3 px-2.5 py-1 rounded-full text-[10px] font-extrabold ${th.badge}`}>
+                      {item.out_of_stock ? 'نفذ مؤقتاً' : th.label}
                     </span>
                   </div>
-                  <div className="px-5 py-3.5 bg-white border-t border-[#eef2e6] flex items-center justify-between">
-                    <span className="font-display font-black text-base text-[#173a1f] truncate">
+
+                  {/* Desktop crisp footer (fixed shrink-0 height — zero slicing!) */}
+                  <div className="hidden lg:flex shrink-0 px-5 py-3.5 bg-white border-t border-[#eef2e6] items-center justify-between gap-2">
+                    <span className="font-display font-black text-base text-[#173a1f] truncate min-w-0">
                       {item.name}
                     </span>
-                    <span className="text-sm font-black text-[#ff6b00] shrink-0 mr-2">
-                      {item.sizes?.[0] ? formatMoney(item.sizes[0].price) : ''}
+                    <span className="text-sm font-black text-[#ff6b00] shrink-0">
+                      {item.sizes?.[0] ? `من ${formatMoney(item.sizes[0].price)}` : ''}
                     </span>
+                  </div>
+
+                  {/* Mobile unified card footer: title + macros + size buttons ALL visible with the image! */}
+                  <div className="lg:hidden shrink-0 px-3.5 py-3 bg-white border-t border-[#eef2e6] space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className={`text-[10px] font-extrabold ${th.accentText}`}>{item.category}</div>
+                        <h3 className="font-display font-black text-[14.5px] text-[#173a1f] leading-snug line-clamp-2">
+                          {item.name}
+                        </h3>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0 text-[10px] font-extrabold text-[#173a1f]">
+                        {item.calories != null && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#f1f4ea]">
+                            <Flame className="w-3 h-3 text-[#ff6b00]" />
+                            {item.calories}
+                          </span>
+                        )}
+                        {item.protein != null && (
+                          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-[#eef7e4]">
+                            <Dumbbell className="w-3 h-3 text-[#4f9612]" />
+                            {item.protein}g
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {item.ingredients && (
+                      <p className="text-[11px] text-[#5b695c] truncate">{item.ingredients}</p>
+                    )}
+
+                    <div className="flex flex-wrap gap-1.5">
+                      {(item.sizes ?? []).map((sz) => (
+                        <button
+                          key={sz.label}
+                          disabled={item.out_of_stock}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onAdd(item, sz.label, Number(sz.price));
+                          }}
+                          className="flex-1 min-w-[84px] pop-btn-orange inline-flex items-center justify-center gap-1 px-2 py-2 rounded-xl font-display font-extrabold text-[10.5px] cursor-pointer disabled:opacity-45 whitespace-nowrap"
+                        >
+                          <Plus className="w-3 h-3 shrink-0" />
+                          <span>{sz.label} • {formatMoney(sz.price)}</span>
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               );
             })}
+          </div>
+
+          {/* Mobile compact arrows right below the card (zero scrolling!) */}
+          <div className="flex lg:hidden items-center justify-center gap-3 mt-7">
+            <button
+              onClick={() => { setAutoPlay(false); advance('right'); }}
+              aria-label="الصنف السابق"
+              className="w-10 h-10 rounded-full bg-white border-2 border-[#173a1f]/15 flex items-center justify-center text-[#173a1f] cursor-pointer"
+            >
+              <ChevronRight className="w-5 h-5" />
+            </button>
+            <div className="flex items-center gap-1.5">
+              {items.map((it, idx) => (
+                <button
+                  key={it.id}
+                  onClick={() => { setAutoPlay(false); setActiveIndex(idx); }}
+                  aria-label={it.name}
+                  className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
+                    idx === activeIndex % total ? 'w-6 bg-[#173a1f]' : 'w-2 bg-[#173a1f]/25'
+                  }`}
+                />
+              ))}
+            </div>
+            <button
+              onClick={() => { setAutoPlay(false); advance('left'); }}
+              aria-label="الصنف التالي"
+              className="w-10 h-10 rounded-full bg-[#173a1f] flex items-center justify-center text-white cursor-pointer"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
           </div>
         </div>
       </div>
