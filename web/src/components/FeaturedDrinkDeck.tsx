@@ -297,7 +297,15 @@ export function FeaturedDrinkDeck({ items, onAdd }: Props) {
                       <p className="text-[11px] text-[#5b695c] truncate">{item.ingredients}</p>
                     )}
 
-                    <div className="flex flex-wrap gap-1.5">
+                    <div
+                      className={`grid gap-1.5 ${
+                        (item.sizes?.length ?? 0) === 1
+                          ? 'grid-cols-1'
+                          : (item.sizes?.length ?? 0) === 2
+                            ? 'grid-cols-2'
+                            : 'grid-cols-3'
+                      }`}
+                    >
                       {(item.sizes ?? []).map((sz) => (
                         <button
                           key={sz.label}
@@ -306,10 +314,12 @@ export function FeaturedDrinkDeck({ items, onAdd }: Props) {
                             e.stopPropagation();
                             onAdd(item, sz.label, Number(sz.price));
                           }}
-                          className="flex-1 min-w-[84px] pop-btn-orange inline-flex items-center justify-center gap-1 px-2 py-2 rounded-xl font-display font-extrabold text-[10.5px] cursor-pointer disabled:opacity-45 whitespace-nowrap"
+                          className="min-w-0 pop-btn-orange flex flex-col items-center justify-center gap-0.5 px-1.5 py-2 rounded-xl font-display cursor-pointer disabled:opacity-45 leading-tight text-center"
                         >
-                          <Plus className="w-3 h-3 shrink-0" />
-                          <span>{sz.label} • {formatMoney(sz.price)}</span>
+                          <span className="text-[11px] font-black truncate max-w-full">+ {sz.label}</span>
+                          <span className="text-[10px] font-extrabold opacity-95 whitespace-nowrap">
+                            {formatMoney(sz.price)}
+                          </span>
                         </button>
                       ))}
                     </div>
