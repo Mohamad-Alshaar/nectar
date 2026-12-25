@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -12,12 +12,36 @@ import {
   X,
   RefreshCw,
   LogOut,
+  Bell,
+  BellRing,
+  ClipboardList,
+  Phone,
+  MapPin,
 } from 'lucide-react';
-import { callRpc, translateError } from '../lib/supabase';
-import { formatMoney } from '../lib/format';
+import { callRpc, supabase, translateError } from '../lib/supabase';
+import { formatMoney, ORDER_STATUS_META } from '../lib/format';
 import { getCategoryTheme, getMenuImage } from '../lib/media';
 import type { HomeCatalog, OrderRecord } from '../lib/types';
 import { StaffAuthGate, type StaffProfile } from '../components/StaffAuthGate';
+import { OrderItemsList } from '../components/OrderItemsList';
+import {
+  getBrowserNotificationPermission,
+  requestBrowserNotificationPermission,
+  notifyStaffOrder,
+  type BrowserNotifPermission,
+} from '../lib/notifications';
+
+type StaffOrder = OrderRecord & {
+  source?: string;
+  pickup_time?: string | null;
+  assigned_driver_id?: string | null;
+  items?: unknown;
+};
+
+interface DriverSummary {
+  device_id: string;
+  label: string | null;
+}
 
 interface TicketItem {
   key: string;
@@ -59,6 +83,8 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
   const canOverridePrice = staff.role === 'owner' || Boolean(staff.permissions?.manualPriceOverride);
   const canEditDelivery = staff.role === 'owner' || Boolean(staff.permissions?.deliveryPricing);
   const canCreateDebt = staff.role === 'owner' || Boolean(staff.permissions?.debts);
+
+  const [activeTab, setActiveTab] = useState<'pos' | 'incoming'>('pos');
   const [catalog, setCatalog] = useState<HomeCatalog | null>(null);
   const [ticket, setTicket] = useState<TicketItem[]>([]);
   const [customerName, setCustomerName] = useState('');
@@ -77,7 +103,15 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [invoice, setInvoice] = useState<ThermalInvoice | null>(null);
-  const [lastOrder, setLastOrder] = useState<OrderRecord | null>(null);
+  const [lastOrder, setLastOrder] = useState<StaffOrder | null>(null);
+
+  // Incoming app/staff orders state
+  const [staffOrders, setStaffOrders] = useState<StaffOrder[]>([]);
+  const [drivers, setDrivers] = useState<DriverSummary[]>([]);
+  const [ordersBusyId, setOrdersBusyId] = useState<number | null>(null);
+  const [ordersError, setOrdersError] = useState('');
+  const [notifPerm, setNotifPerm] = useState<BrowserNotifPermission>(() => getBrowserNotificationPermission());
+  const seenOrderIdsRef = useRef<Set<number> | null>(null);
 
   const showToast = (text: string, kind: 'ok' | 'err' = 'ok') => {
     setToast({ kind, text });
@@ -97,9 +131,120 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
     }
   }, []);
 
+  const loadStaffOrders = useCallback(async () => {
+    try {
+      const res = await callRpc<{ orders: StaffOrder[]; drivers?: DriverSummary[] }>('get_orders_for_staff', {
+        p_device_id: deviceId,
+        p_limit: 50,
+      });
+      const list = res.orders ?? [];
+      setStaffOrders(list);
+      setDrivers(res.drivers ?? []);
+      setOrdersError('');
+
+      if (seenOrderIdsRef.current === null) {
+        seenOrderIdsRef.current = new Set(list.map((o) => o.id));
+      } else {
+        const newAppOrders = list.filter(
+          (o) => o.source === 'app' && o.status === 'prep' && !seenOrderIdsRef.current!.has(o.id),
+        );
+        list.forEach((o) => seenOrderIdsRef.current!.add(o.id));
+        if (newAppOrders.length > 0) {
+          const newest = newAppOrders[0];
+          notifyStaffOrder({
+            title: `طلب تطبيق جديد #${newest.id}`,
+            body: `${newest.customer_name} — ${formatMoney(newest.total)}`,
+            tag: `nectar-order-${newest.id}`,
+            hashRoute: '#/pos',
+          });
+          showToast(`وصل طلب تطبيق جديد #${newest.id}!`);
+        }
+      }
+    } catch (err) {
+      setOrdersError(translateError(err));
+    }
+  }, [deviceId]);
+
   useEffect(() => {
     void loadCatalog();
   }, [loadCatalog]);
+
+  useEffect(() => {
+    void loadStaffOrders();
+    const ch = supabase
+      .channel('nectar-pos-orders-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => {
+        void loadStaffOrders();
+      })
+      .subscribe();
+    const poll = window.setInterval(() => {
+      void loadStaffOrders();
+    }, 15000);
+    return () => {
+      void supabase.removeChannel(ch);
+      window.clearInterval(poll);
+    };
+  }, [loadStaffOrders]);
+
+  const handleEnableNotif = async () => {
+    const res = await requestBrowserNotificationPermission();
+    setNotifPerm(res);
+    if (res === 'granted') {
+      showToast('تم تفعيل إشعارات الطلبات وصوت الرنّة بنجاح!');
+    } else if (res === 'denied') {
+      showToast('الإشعارات محظورة من المتصفح — اسمح بها من إعدادات الموقع.', 'err');
+    }
+  };
+
+  const handleIncomingAction = async (
+    orderId: number,
+    status: 'driver' | 'completed' | 'cancelled',
+    targetDriverId?: string,
+    paidOverride?: number,
+  ) => {
+    if (status === 'cancelled' && !window.confirm(`هل أنت متأكد من إلغاء الطلب #${orderId}؟`)) {
+      return;
+    }
+    setOrdersBusyId(orderId);
+    try {
+      await callRpc('update_order_status', {
+        p_device_id: deviceId,
+        p_order_id: orderId,
+        p_new_status: status,
+        p_driver_id: targetDriverId || null,
+        p_paid: paidOverride !== undefined ? paidOverride : null,
+      });
+      await loadStaffOrders();
+      showToast(
+        status === 'driver'
+          ? `تم إرسال الطلب #${orderId} مع شب التوصيل`
+          : status === 'completed'
+            ? `تم تسليم الطلب #${orderId} وترحيله للجرد بنجاح`
+            : `تم إلغاء الطلب #${orderId}`,
+      );
+    } catch (err) {
+      showToast(translateError(err), 'err');
+    } finally {
+      setOrdersBusyId(null);
+    }
+  };
+
+  const openOrderInvoice = async (order: StaffOrder) => {
+    setOrdersBusyId(order.id);
+    try {
+      const inv = await callRpc<ThermalInvoice>('get_thermal_invoice_80mm', {
+        p_device_id: deviceId,
+        p_order_id: order.id,
+        p_mark_sent: true,
+      });
+      setLastOrder(order);
+      setInvoice(inv);
+    } catch (err) {
+      showToast(translateError(err), 'err');
+    } finally {
+      setOrdersBusyId(null);
+    }
+  };
 
   const addTicketItem = (entry: Omit<TicketItem, 'qty'>) => {
     setTicket((prev) => {
@@ -139,7 +284,7 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
 
     setBusy(true);
     try {
-      const res = await callRpc<{ order: OrderRecord }>('create_pos_order', {
+      const res = await callRpc<{ order: StaffOrder }>('create_pos_order', {
         p_device_id: deviceId,
         p_items: ticket.map((t) => ({
           kind: t.kind,
@@ -177,6 +322,7 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
       setOverridePrice('');
       setPartialPaid('');
       setPayMode('cash');
+      void loadStaffOrders();
       showToast(
         completeNow
           ? `تم حفظ الطلب #${finalOrder.id} وترحيله للجرد تلقائياً!`
@@ -188,6 +334,10 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
       setBusy(false);
     }
   };
+
+  const prepCount = staffOrders.filter((o) => o.status === 'prep').length;
+  const openOrders = staffOrders.filter((o) => o.status === 'prep' || o.status === 'driver');
+  const closedOrders = staffOrders.filter((o) => o.status === 'completed' || o.status === 'cancelled');
 
   return (
     <div className="min-h-screen bg-[#fafbf7] text-[#182218]">
@@ -228,18 +378,37 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
               </div>
               <div>
                 <h1 className="text-lg sm:text-xl font-black text-[#173a1f]">كاشير نكتار (POS)</h1>
-                <div className="text-[11px] font-bold text-[#5b695c]">بيع مباشر • تعديل سعر حسب الصلاحية • فاتورة 80mm</div>
+                <div className="text-[11px] font-bold text-[#5b695c]">بيع مباشر • طلبات التطبيق الواردة • فاتورة 80mm</div>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {notifPerm !== 'unsupported' && (
+                notifPerm === 'granted' ? (
+                  <span className="inline-flex items-center gap-1.5 bg-[#eef7e4] border-2 border-[#6ec425] rounded-xl px-3 py-2 text-xs font-extrabold text-[#2c6610]">
+                    <BellRing className="w-3.5 h-3.5" />
+                    الإشعارات شغّالة
+                  </span>
+                ) : (
+                  <button
+                    onClick={() => void handleEnableNotif()}
+                    className="inline-flex items-center gap-1.5 bg-[#fff8d6] border-2 border-[#f0c419] rounded-xl px-3 py-2 text-xs font-extrabold text-[#7c3f1c] cursor-pointer"
+                  >
+                    <Bell className="w-3.5 h-3.5" />
+                    تفعيل الإشعارات
+                  </button>
+                )
+              )}
               <span className="bg-[#eef7e4] border-2 border-[#6ec425] rounded-xl px-3 py-2 text-xs font-extrabold text-[#173a1f]">
                 {staff.label || staff.role}
               </span>
               <button
-                onClick={() => void loadCatalog()}
+                onClick={() => {
+                  void loadCatalog();
+                  void loadStaffOrders();
+                }}
                 className="p-2 rounded-xl bg-[#fafbf7] border-2 border-[#e2e8d9] cursor-pointer"
-                title="تحديث المنيو"
+                title="تحديث المنيو والطلبات"
               >
                 <RefreshCw className="w-4 h-4" />
               </button>
@@ -269,330 +438,554 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
           </div>
         </header>
 
-        <main className="max-w-7xl mx-auto px-4 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Right: Menu + Offers + Extras Quick-Tap Grid */}
-          <div className="lg:col-span-7 space-y-5">
-            <section className="space-y-3">
-              <h2 className="text-lg font-black text-[#173a1f]">الأصناف (اضغط للإضافة فوراً)</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {(catalog?.menu ?? []).map((item) => {
-                  const th = getCategoryTheme(item.category);
-                  return (
-                    <div
-                      key={item.id}
-                      className={`rounded-2xl bg-white border-2 border-[#e2e8d9] p-3.5 space-y-2.5 pop-shadow ${
-                        item.out_of_stock ? 'opacity-50' : ''
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <img
-                          src={getMenuImage(item)}
-                          alt={item.name}
-                          className={`w-16 h-16 rounded-xl ${th.bg} object-contain p-1 shrink-0 mix-blend-multiply`}
-                        />
-                        <div className="min-w-0">
-                          <div className={`text-[10px] font-extrabold ${th.accentText}`}>{item.category}</div>
-                          <div className="font-display font-black text-sm text-[#173a1f] leading-snug">
-                            {item.name}
+        {/* Big Clear Mode Switcher: Direct POS vs Incoming App Orders */}
+        <div className="max-w-7xl mx-auto px-4 pt-4">
+          <div className="grid grid-cols-2 gap-3 bg-white border-2 border-[#e2e8d9] rounded-2xl p-1.5 pop-shadow">
+            <button
+              onClick={() => setActiveTab('pos')}
+              className={`py-3 px-4 rounded-xl font-display font-black text-sm sm:text-base inline-flex items-center justify-center gap-2 cursor-pointer transition ${
+                activeTab === 'pos'
+                  ? 'bg-[#173a1f] text-white shadow-sm'
+                  : 'text-[#5b695c] hover:bg-[#fafbf7]'
+              }`}
+            >
+              <ShoppingBag className="w-4 h-4 sm:w-5 sm:h-5" />
+              البيع المباشر (POS)
+            </button>
+            <button
+              onClick={() => {
+                setActiveTab('incoming');
+                void loadStaffOrders();
+              }}
+              className={`py-3 px-4 rounded-xl font-display font-black text-sm sm:text-base inline-flex items-center justify-center gap-2 cursor-pointer transition ${
+                activeTab === 'incoming'
+                  ? 'bg-[#ff6b00] text-white shadow-sm'
+                  : 'text-[#173a1f] hover:bg-[#fff0dc]'
+              }`}
+            >
+              <ClipboardList className="w-4 h-4 sm:w-5 sm:h-5" />
+              <span>طلبات التطبيق الواردة</span>
+              {prepCount > 0 && (
+                <span className="min-w-6 h-6 px-1.5 rounded-full bg-[#ec2a6e] text-white text-xs font-black inline-flex items-center justify-center animate-pulse">
+                  {prepCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+
+        {/* TAB 1: DIRECT POS */}
+        {activeTab === 'pos' && (
+          <main className="max-w-7xl mx-auto px-4 pt-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Right: Menu + Offers + Extras Quick-Tap Grid */}
+            <div className="lg:col-span-7 space-y-5">
+              <section className="space-y-3">
+                <h2 className="text-lg font-black text-[#173a1f]">الأصناف (اضغط للإضافة فوراً)</h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {(catalog?.menu ?? []).map((item) => {
+                    const th = getCategoryTheme(item.category);
+                    return (
+                      <div
+                        key={item.id}
+                        className={`rounded-2xl bg-white border-2 border-[#e2e8d9] p-3.5 space-y-2.5 pop-shadow ${
+                          item.out_of_stock ? 'opacity-50' : ''
+                        }`}
+                      >
+                        <div className="flex items-center gap-3">
+                          <img
+                            src={getMenuImage(item)}
+                            alt={item.name}
+                            className={`w-16 h-16 rounded-xl ${th.bg} object-contain p-1 shrink-0 mix-blend-multiply`}
+                          />
+                          <div className="min-w-0">
+                            <div className={`text-[10px] font-extrabold ${th.accentText}`}>{item.category}</div>
+                            <div className="font-display font-black text-sm text-[#173a1f] leading-snug">
+                              {item.name}
+                            </div>
                           </div>
                         </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(item.sizes ?? []).map((sz) => (
+                            <button
+                              key={sz.label}
+                              disabled={item.out_of_stock}
+                              onClick={() =>
+                                addTicketItem({
+                                  key: `item-${item.id}-${sz.label}`,
+                                  kind: 'menu',
+                                  itemId: item.id,
+                                  name: item.name,
+                                  size: sz.label,
+                                  unitPrice: Number(sz.price),
+                                })
+                              }
+                              className="flex-1 min-w-[95px] py-2 px-2.5 rounded-xl bg-[#fafbf7] border-2 border-[#e2e8d9] hover:border-[#6ec425] hover:bg-[#eef7e4] text-xs font-extrabold cursor-pointer disabled:opacity-40"
+                            >
+                              {sz.label} • <span className="text-[#d95400]">{formatMoney(sz.price)}</span>
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {(item.sizes ?? []).map((sz) => (
-                          <button
-                            key={sz.label}
-                            disabled={item.out_of_stock}
-                            onClick={() =>
-                              addTicketItem({
-                                key: `item-${item.id}-${sz.label}`,
-                                kind: 'menu',
-                                itemId: item.id,
-                                name: item.name,
-                                size: sz.label,
-                                unitPrice: Number(sz.price),
-                              })
-                            }
-                            className="flex-1 min-w-[95px] py-2 px-2.5 rounded-xl bg-[#fafbf7] border-2 border-[#e2e8d9] hover:border-[#6ec425] hover:bg-[#eef7e4] text-xs font-extrabold cursor-pointer disabled:opacity-40"
-                          >
-                            {sz.label} • <span className="text-[#d95400]">{formatMoney(sz.price)}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* Offers & Extras */}
-            {catalog && catalog.offers.length > 0 && (
-              <section className="space-y-2">
-                <h3 className="text-base font-black text-[#173a1f]">العروض والباقات</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {catalog.offers.map((o) => (
-                    <button
-                      key={o.id}
-                      onClick={() =>
-                        addTicketItem({
-                          key: `offer-${o.id}`,
-                          kind: 'offer',
-                          offerId: o.id,
-                          name: o.title,
-                          size: o.type === 'offer' ? 'عرض' : 'باقة',
-                          unitPrice: Number(o.price),
-                        })
-                      }
-                      className="text-right rounded-2xl bg-[#fff8d6] border-2 border-[#f0c419] p-3 hover:bg-[#fff2ad] cursor-pointer"
-                    >
-                      <div className="font-black text-sm text-[#173a1f]">{o.title}</div>
-                      <div className="text-xs font-extrabold text-[#d95400]">{formatMoney(o.price)}</div>
-                    </button>
-                  ))}
+                    );
+                  })}
                 </div>
               </section>
-            )}
 
-            {catalog && catalog.extras.length > 0 && (
-              <section className="space-y-2">
-                <h3 className="text-base font-black text-[#173a1f]">الإضافات</h3>
-                <div className="flex flex-wrap gap-2">
-                  {catalog.extras.map((e) => (
-                    <button
-                      key={e.id}
-                      onClick={() =>
-                        addTicketItem({
-                          key: `extra-${e.id}`,
-                          kind: 'extra',
-                          extraId: e.id,
-                          name: `إضافة: ${e.name}`,
-                          size: 'إضافة',
-                          unitPrice: Number(e.price),
-                        })
-                      }
-                      className="px-3.5 py-2 rounded-xl bg-white border-2 border-[#e2e8d9] hover:border-[#ff6b00] text-xs font-extrabold cursor-pointer"
-                    >
-                      + {e.name} ({formatMoney(e.price)})
-                    </button>
-                  ))}
-                </div>
-              </section>
-            )}
-          </div>
-
-          {/* Left: Current Cashier Ticket */}
-          <aside className="lg:col-span-5 rounded-3xl bg-white border-2 border-[#e2e8d9] p-5 space-y-4 pop-shadow lg:sticky lg:top-20">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xl font-black text-[#173a1f]">الفاتورة الحالية</h2>
-              {ticket.length > 0 && (
-                <button
-                  onClick={() => setTicket([])}
-                  className="text-xs font-bold text-[#9b1c3f] cursor-pointer"
-                >
-                  تفريغ
-                </button>
-              )}
-            </div>
-
-            {ticket.length === 0 ? (
-              <div className="py-8 text-center text-sm font-bold text-[#5b695c] bg-[#fafbf7] rounded-2xl border-2 border-dashed border-[#d4dcc8]">
-                اضغط على أي صنف لإضافته إلى الفاتورة
-              </div>
-            ) : (
-              <div className="space-y-2 max-h-60 overflow-y-auto">
-                {ticket.map((t) => (
-                  <div
-                    key={t.key}
-                    className="flex items-center justify-between gap-2 bg-[#fafbf7] border border-[#e2e8d9] rounded-xl px-3 py-2"
-                  >
-                    <div className="min-w-0">
-                      <div className="text-sm font-extrabold text-[#173a1f] truncate">{t.name}</div>
-                      <div className="text-xs text-[#5b695c]">
-                        {t.size} • <span className="text-[#d95400] font-bold">{formatMoney(t.unitPrice * t.qty)}</span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
+              {/* Offers & Extras */}
+              {catalog && catalog.offers.length > 0 && (
+                <section className="space-y-2">
+                  <h3 className="text-base font-black text-[#173a1f]">العروض والباقات</h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {catalog.offers.map((o) => (
                       <button
-                        onClick={() => updateQty(t.key, -1)}
-                        className="w-7 h-7 rounded-lg bg-white border border-[#e2e8d9] flex items-center justify-center cursor-pointer"
+                        key={o.id}
+                        onClick={() =>
+                          addTicketItem({
+                            key: `offer-${o.id}`,
+                            kind: 'offer',
+                            offerId: o.id,
+                            name: o.title,
+                            size: o.type === 'offer' ? 'عرض' : 'باقة',
+                            unitPrice: Number(o.price),
+                          })
+                        }
+                        className="text-right rounded-2xl bg-[#fff8d6] border-2 border-[#f0c419] p-3 hover:bg-[#fff2ad] cursor-pointer"
                       >
-                        <Minus className="w-3.5 h-3.5" />
+                        <div className="font-black text-sm text-[#173a1f]">{o.title}</div>
+                        <div className="text-xs font-extrabold text-[#d95400]">{formatMoney(o.price)}</div>
                       </button>
-                      <span className="w-6 text-center text-sm font-black">{t.qty}</span>
-                      <button
-                        onClick={() => updateQty(t.key, 1)}
-                        className="w-7 h-7 rounded-lg bg-[#6ec425] text-[#112613] flex items-center justify-center cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        onClick={() => setTicket((p) => p.filter((x) => x.key !== t.key))}
-                        className="w-7 h-7 rounded-lg bg-[#ffe6ed] text-[#9b1c3f] flex items-center justify-center cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    ))}
                   </div>
-                ))}
-              </div>
-            )}
+                </section>
+              )}
 
-            {/* Order Type + Customer */}
-            <div className="grid grid-cols-2 gap-2">
-              {(['pickup', 'delivery'] as const).map((t) => (
-                <button
-                  key={t}
-                  onClick={() => setType(t)}
-                  className={`py-2 rounded-xl border-2 font-extrabold text-sm cursor-pointer ${
-                    type === t ? 'bg-[#173a1f] text-white border-[#173a1f]' : 'bg-[#fafbf7] border-[#e2e8d9]'
-                  }`}
-                >
-                  {t === 'pickup' ? 'استلام مباشر' : 'توصيل'}
-                </button>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="اسم الزبون (إلزامي للدين)"
-                className="min-w-0 bg-[#fafbf7] border-2 border-[#e2e8d9] rounded-xl px-3 py-2 text-sm font-bold"
-              />
-              <input
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
-                placeholder="الهاتف (اختياري)"
-                className="min-w-0 bg-[#fafbf7] border-2 border-[#e2e8d9] rounded-xl px-3 py-2 text-sm"
-              />
-            </div>
-
-            {type === 'delivery' && (
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  value={area}
-                  onChange={(e) => setArea(e.target.value)}
-                  placeholder="المنطقة"
-                  className="min-w-0 bg-[#fafbf7] border-2 border-[#e2e8d9] rounded-xl px-3 py-2 text-sm"
-                />
-                <input
-                  type="number"
-                  min="0"
-                  disabled={!canEditDelivery}
-                  value={deliveryFee}
-                  onChange={(e) => setDeliveryFee(e.target.value)}
-                  placeholder="أجرة التوصيل"
-                  title={canEditDelivery ? 'أجرة التوصيل' : 'يحددها المعلم من إعدادات المحل'}
-                  className="min-w-0 bg-[#fafbf7] border-2 border-[#e2e8d9] rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-60 disabled:cursor-not-allowed"
-                />
-              </div>
-            )}
-
-            {/* Manual Price Override */}
-            <div className="rounded-2xl bg-[#fdebf2] border-2 border-[#f472a1]/60 p-3 space-y-2">
-              <label className="flex items-center justify-between gap-2 text-sm font-extrabold text-[#9b1c3f] cursor-pointer">
-                <span>تعديل السعر النهائي يدوياً (رقابة)</span>
-                <input
-                  type="checkbox"
-                  checked={overrideOn}
-                  onChange={(e) => setOverrideOn(e.target.checked)}
-                  className="w-5 h-5"
-                />
-              </label>
-              {overrideOn && (
-                <>
-                  <input
-                    type="number"
-                    min="0"
-                    value={overridePrice}
-                    onChange={(e) => setOverridePrice(e.target.value)}
-                    placeholder={`السعر النهائي (الأصلي: ${originalTotal})`}
-                    className="w-full bg-white border-2 border-[#f472a1] rounded-xl px-3 py-2 text-base font-black"
-                  />
-                  {!canOverridePrice && (
-                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#9b1c3f]">
-                      <ShieldAlert className="w-4 h-4 shrink-0" />
-                      تنبيه: حسابك لا يملك صلاحية تعديل السعر وسيرفض السيرفر العملية!
-                    </div>
-                  )}
-                </>
+              {catalog && catalog.extras.length > 0 && (
+                <section className="space-y-2">
+                  <h3 className="text-base font-black text-[#173a1f]">الإضافات</h3>
+                  <div className="flex flex-wrap gap-2">
+                    {catalog.extras.map((e) => (
+                      <button
+                        key={e.id}
+                        onClick={() =>
+                          addTicketItem({
+                            key: `extra-${e.id}`,
+                            kind: 'extra',
+                            extraId: e.id,
+                            name: `إضافة: ${e.name}`,
+                            size: 'إضافة',
+                            unitPrice: Number(e.price),
+                          })
+                        }
+                        className="px-3.5 py-2 rounded-xl bg-white border-2 border-[#e2e8d9] hover:border-[#ff6b00] text-xs font-extrabold cursor-pointer"
+                      >
+                        + {e.name} ({formatMoney(e.price)})
+                      </button>
+                    ))}
+                  </div>
+                </section>
               )}
             </div>
 
-            {/* Payment Mode */}
-            <div className="space-y-2">
-              <div className="grid grid-cols-3 gap-1.5">
-                {[
-                  { id: 'cash' as const, label: 'كاش كامل', locked: false },
-                  { id: 'partial' as const, label: 'دفع جزئي', locked: !canCreateDebt },
-                  { id: 'debt' as const, label: 'دين كامل', locked: !canCreateDebt },
-                ].map((m) => (
+            {/* Left: Current Cashier Ticket */}
+            <aside className="lg:col-span-5 rounded-3xl bg-white border-2 border-[#e2e8d9] p-5 space-y-4 pop-shadow lg:sticky lg:top-20">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xl font-black text-[#173a1f]">الفاتورة الحالية</h2>
+                {ticket.length > 0 && (
                   <button
-                    key={m.id}
-                    disabled={m.locked}
-                    onClick={() => setPayMode(m.id)}
-                    title={m.locked ? 'يتطلب صلاحية دفتر الديون' : m.label}
-                    className={`py-2 rounded-xl border-2 text-xs font-extrabold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-                      payMode === m.id ? 'bg-[#6ec425] border-[#4a8d11] text-[#112613]' : 'bg-[#fafbf7] border-[#e2e8d9]'
+                    onClick={() => setTicket([])}
+                    className="text-xs font-bold text-[#9b1c3f] cursor-pointer"
+                  >
+                    تفريغ
+                  </button>
+                )}
+              </div>
+
+              {ticket.length === 0 ? (
+                <div className="py-8 text-center text-sm font-bold text-[#5b695c] bg-[#fafbf7] rounded-2xl border-2 border-dashed border-[#d4dcc8]">
+                  اضغط على أي صنف لإضافته إلى الفاتورة
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-60 overflow-y-auto">
+                  {ticket.map((t) => (
+                    <div
+                      key={t.key}
+                      className="flex items-center justify-between gap-2 bg-[#fafbf7] border border-[#e2e8d9] rounded-xl px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-sm font-extrabold text-[#173a1f] truncate">{t.name}</div>
+                        <div className="text-xs text-[#5b695c]">
+                          {t.size} • <span className="text-[#d95400] font-bold">{formatMoney(t.unitPrice * t.qty)}</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          onClick={() => updateQty(t.key, -1)}
+                          className="w-7 h-7 rounded-lg bg-white border border-[#e2e8d9] flex items-center justify-center cursor-pointer"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="w-6 text-center text-sm font-black">{t.qty}</span>
+                        <button
+                          onClick={() => updateQty(t.key, 1)}
+                          className="w-7 h-7 rounded-lg bg-[#6ec425] text-[#112613] flex items-center justify-center cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => setTicket((p) => p.filter((x) => x.key !== t.key))}
+                          className="w-7 h-7 rounded-lg bg-[#ffe6ed] text-[#9b1c3f] flex items-center justify-center cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Order Type + Customer */}
+              <div className="grid grid-cols-2 gap-2">
+                {(['pickup', 'delivery'] as const).map((t) => (
+                  <button
+                    key={t}
+                    onClick={() => setType(t)}
+                    className={`py-2 rounded-xl border-2 font-extrabold text-sm cursor-pointer ${
+                      type === t ? 'bg-[#173a1f] text-white border-[#173a1f]' : 'bg-[#fafbf7] border-[#e2e8d9]'
                     }`}
                   >
-                    {m.label}
+                    {t === 'pickup' ? 'استلام مباشر' : 'توصيل'}
                   </button>
                 ))}
               </div>
-              {payMode === 'partial' && (
-                <input
-                  type="number"
-                  min="0"
-                  max={finalTotal}
-                  value={partialPaid}
-                  onChange={(e) => setPartialPaid(e.target.value)}
-                  placeholder="المبلغ المدفوع الآن (ل.س)"
-                  className="w-full bg-[#fafbf7] border-2 border-[#e2e8d9] rounded-xl px-3 py-2 text-base font-black"
-                />
-              )}
-            </div>
 
-            {/* Totals */}
-            <div className="rounded-2xl bg-[#f1f4ea] p-3.5 text-sm space-y-1">
-              <div className="flex justify-between">
-                <span className="text-[#5b695c]">الأصلي</span>
-                <span className="font-bold">{formatMoney(originalTotal)}</span>
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  placeholder="اسم الزبون (إلزامي للدين)"
+                  className="min-w-0 bg-[#fafbf7] border-2 border-[#e2e8d9] rounded-xl px-3 py-2 text-sm font-bold"
+                />
+                <input
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="الهاتف (اختياري)"
+                  className="min-w-0 bg-[#fafbf7] border-2 border-[#e2e8d9] rounded-xl px-3 py-2 text-sm"
+                />
               </div>
-              {overrideOn && overridePrice !== '' && (
-                <div className="flex justify-between text-[#c91c59] font-extrabold">
-                  <span>فرق التعديل اليدوي</span>
-                  <span>{formatMoney(finalTotal - originalTotal)}</span>
+
+              {type === 'delivery' && (
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    value={area}
+                    onChange={(e) => setArea(e.target.value)}
+                    placeholder="المنطقة"
+                    className="min-w-0 bg-[#fafbf7] border-2 border-[#e2e8d9] rounded-xl px-3 py-2 text-sm"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    disabled={!canEditDelivery}
+                    value={deliveryFee}
+                    onChange={(e) => setDeliveryFee(e.target.value)}
+                    placeholder="أجرة التوصيل"
+                    title={canEditDelivery ? 'أجرة التوصيل' : 'يحددها المعلم من إعدادات المحل'}
+                    className="min-w-0 bg-[#fafbf7] border-2 border-[#e2e8d9] rounded-xl px-3 py-2 text-sm font-bold disabled:opacity-60 disabled:cursor-not-allowed"
+                  />
                 </div>
               )}
-              <div className="flex justify-between text-lg font-black border-t border-[#d8e1cb] pt-2">
-                <span>الإجمالي</span>
-                <span className="text-[#d95400]">{formatMoney(finalTotal)}</span>
+
+              {/* Manual Price Override */}
+              <div className="rounded-2xl bg-[#fdebf2] border-2 border-[#f472a1]/60 p-3 space-y-2">
+                <label className="flex items-center justify-between gap-2 text-sm font-extrabold text-[#9b1c3f] cursor-pointer">
+                  <span>تعديل السعر النهائي يدوياً (رقابة)</span>
+                  <input
+                    type="checkbox"
+                    checked={overrideOn}
+                    onChange={(e) => setOverrideOn(e.target.checked)}
+                    className="w-5 h-5"
+                  />
+                </label>
+                {overrideOn && (
+                  <>
+                    <input
+                      type="number"
+                      min="0"
+                      value={overridePrice}
+                      onChange={(e) => setOverridePrice(e.target.value)}
+                      placeholder={`السعر النهائي (الأصلي: ${originalTotal})`}
+                      className="w-full bg-white border-2 border-[#f472a1] rounded-xl px-3 py-2 text-base font-black"
+                    />
+                    {!canOverridePrice && (
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#9b1c3f]">
+                        <ShieldAlert className="w-4 h-4 shrink-0" />
+                        تنبيه: حسابك لا يملك صلاحية تعديل السعر وسيرفض السيرفر العملية!
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
-              <div className="flex justify-between text-xs font-bold">
-                <span className="text-[#2c6610]">مدفوع الآن: {formatMoney(paidAmount)}</span>
-                <span className="text-[#9b1c3f]">متبقي (دين): {formatMoney(remainingDebt)}</span>
+
+              {/* Payment Mode */}
+              <div className="space-y-2">
+                <div className="grid grid-cols-3 gap-1.5">
+                  {[
+                    { id: 'cash' as const, label: 'كاش كامل', locked: false },
+                    { id: 'partial' as const, label: 'دفع جزئي', locked: !canCreateDebt },
+                    { id: 'debt' as const, label: 'دين كامل', locked: !canCreateDebt },
+                  ].map((m) => (
+                    <button
+                      key={m.id}
+                      disabled={m.locked}
+                      onClick={() => setPayMode(m.id)}
+                      title={m.locked ? 'يتطلب صلاحية دفتر الديون' : m.label}
+                      className={`py-2 rounded-xl border-2 text-xs font-extrabold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                        payMode === m.id ? 'bg-[#6ec425] border-[#4a8d11] text-[#112613]' : 'bg-[#fafbf7] border-[#e2e8d9]'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+                {payMode === 'partial' && (
+                  <input
+                    type="number"
+                    min="0"
+                    max={finalTotal}
+                    value={partialPaid}
+                    onChange={(e) => setPartialPaid(e.target.value)}
+                    placeholder="المبلغ المدفوع الآن (ل.س)"
+                    className="w-full bg-[#fafbf7] border-2 border-[#e2e8d9] rounded-xl px-3 py-2 text-base font-black"
+                  />
+                )}
               </div>
+
+              {/* Totals */}
+              <div className="rounded-2xl bg-[#f1f4ea] p-3.5 text-sm space-y-1">
+                <div className="flex justify-between">
+                  <span className="text-[#5b695c]">الأصلي</span>
+                  <span className="font-bold">{formatMoney(originalTotal)}</span>
+                </div>
+                {overrideOn && overridePrice !== '' && (
+                  <div className="flex justify-between text-[#c91c59] font-extrabold">
+                    <span>فرق التعديل اليدوي</span>
+                    <span>{formatMoney(finalTotal - originalTotal)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-lg font-black border-t border-[#d8e1cb] pt-2">
+                  <span>الإجمالي</span>
+                  <span className="text-[#d95400]">{formatMoney(finalTotal)}</span>
+                </div>
+                <div className="flex justify-between text-xs font-bold">
+                  <span className="text-[#2c6610]">مدفوع الآن: {formatMoney(paidAmount)}</span>
+                  <span className="text-[#9b1c3f]">متبقي (دين): {formatMoney(remainingDebt)}</span>
+                </div>
+              </div>
+
+              <label className="flex items-center gap-2 text-xs font-bold text-[#173a1f] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={completeNow}
+                  onChange={(e) => setCompleteNow(e.target.checked)}
+                  className="w-4 h-4"
+                />
+                تسليم فوري وترحيل للجرد والديون الآن
+              </label>
+
+              <button
+                disabled={busy || ticket.length === 0}
+                onClick={() => void submitPosOrder()}
+                className="w-full pop-btn-orange py-4 rounded-2xl font-display font-black text-base cursor-pointer disabled:opacity-50"
+              >
+                {busy ? 'جاري التنفيذ…' : 'إصدار الفاتورة 80mm'}
+              </button>
+            </aside>
+          </main>
+        )}
+
+        {/* TAB 2: INCOMING APP & LIVE ORDERS */}
+        {activeTab === 'incoming' && (
+          <main className="max-w-5xl mx-auto px-4 pt-5 space-y-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-xl sm:text-2xl font-black text-[#173a1f]">
+                  الطلبات المفتوحة ({openOrders.length})
+                </h2>
+                <div className="text-xs font-bold text-[#5b695c]">
+                  تحديث فوري تلقائي مع صوت تنبيه عند وصول أي طلب جديد من التطبيق
+                </div>
+              </div>
+              <button
+                onClick={() => void loadStaffOrders()}
+                className="px-4 py-2.5 rounded-xl bg-white border-2 border-[#e2e8d9] font-extrabold text-sm inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4" />
+                تحديث الآن
+              </button>
             </div>
 
-            <label className="flex items-center gap-2 text-xs font-bold text-[#173a1f] cursor-pointer">
-              <input
-                type="checkbox"
-                checked={completeNow}
-                onChange={(e) => setCompleteNow(e.target.checked)}
-                className="w-4 h-4"
-              />
-              تسليم فوري وترحيل للجرد والديون الآن
-            </label>
+            {ordersError && (
+              <div className="rounded-2xl bg-[#ffe6ed] border-2 border-[#f693b0] text-[#9b1c3f] text-sm font-bold p-4">
+                {ordersError}
+              </div>
+            )}
 
-            <button
-              disabled={busy || ticket.length === 0}
-              onClick={() => void submitPosOrder()}
-              className="w-full pop-btn-orange py-4 rounded-2xl font-display font-black text-base cursor-pointer disabled:opacity-50"
-            >
-              {busy ? 'جاري التنفيذ…' : 'إصدار الفاتورة 80mm'}
-            </button>
-          </aside>
-        </main>
+            {openOrders.length === 0 ? (
+              <div className="rounded-3xl bg-white border-2 border-dashed border-[#d4dcc8] p-10 text-center font-bold text-[#5b695c]">
+                لا توجد طلبات مفتوحة قيد التحضير أو التوصيل حالياً — أي طلب جديد سيظهر هنا فوراً!
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {openOrders.map((o) => {
+                  const remaining = Math.max(Number(o.total) - Number(o.paid), 0);
+                  const isBusy = ordersBusyId === o.id;
+                  return (
+                    <article
+                      key={o.id}
+                      className={`rounded-3xl bg-white border-2 p-5 space-y-3.5 pop-shadow ${
+                        o.status === 'prep' ? 'border-[#ff9d4d]' : 'border-[#7cc6fa]'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xl font-black text-[#173a1f]">طلب #{o.id}</span>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold ${
+                                o.source === 'app'
+                                  ? 'bg-[#eef7e4] text-[#2c6610] border border-[#6ec425]'
+                                  : 'bg-[#f1f4ea] text-[#4a574b] border border-[#d4dcc8]'
+                              }`}
+                            >
+                              {o.source === 'app' ? 'طلب تطبيق' : 'كاشير'}
+                            </span>
+                            <span className="text-lg font-black text-[#173a1f]">— {o.customer_name}</span>
+                          </div>
+                          {o.phone && (
+                            <a
+                              href={`tel:${o.phone.replace(/[^0-9+]/g, '')}`}
+                              className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#4f9612]"
+                            >
+                              <Phone className="w-4 h-4" />
+                              <span dir="ltr" className="font-mono">{o.phone}</span>
+                            </a>
+                          )}
+                        </div>
+                        <span
+                          className={`px-3 py-1 rounded-full text-xs sm:text-sm font-extrabold border-2 ${ORDER_STATUS_META[o.status].bg} ${ORDER_STATUS_META[o.status].color}`}
+                        >
+                          {ORDER_STATUS_META[o.status].label}
+                        </span>
+                      </div>
+
+                      <div className="bg-[#fafbf7] rounded-2xl p-3 text-sm font-bold text-[#173a1f] flex items-start gap-2">
+                        <MapPin className="w-4 h-4 text-[#ec2a6e] shrink-0 mt-0.5" />
+                        <span>
+                          {o.type === 'delivery'
+                            ? `توصيل: ${o.address_type ? `${o.address_type} • ` : ''}${o.area ?? '—'} ${o.shop_name ? `(${o.shop_name})` : ''} ${o.address_detail ?? ''}`
+                            : `استلام من المحل${o.pickup_time ? ` — وقت الاستلام: ${o.pickup_time}` : ''}`}
+                        </span>
+                      </div>
+
+                      <OrderItemsList items={o.items} />
+
+                      <div className="rounded-2xl bg-[#f1f4ea] px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-sm font-extrabold">
+                        <span>
+                          الإجمالي: <span className="text-[#d95400]">{formatMoney(o.total)}</span>
+                        </span>
+                        <span className="text-[#2c6610]">المدفوع: {formatMoney(o.paid)}</span>
+                        <span className="text-[#9b1c3f]">المتبقي: {formatMoney(remaining)}</span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        {drivers.map((d) => (
+                          <button
+                            key={d.device_id}
+                            disabled={isBusy}
+                            onClick={() => void handleIncomingAction(o.id, 'driver', d.device_id)}
+                            className="px-4 py-2.5 rounded-xl bg-[#e3f4ff] border-2 border-[#7cc6fa] text-[#0c568c] font-extrabold text-sm cursor-pointer disabled:opacity-50"
+                          >
+                            أرسله مع {d.label || d.device_id}
+                          </button>
+                        ))}
+                        <button
+                          disabled={isBusy}
+                          onClick={() => void handleIncomingAction(o.id, 'completed', undefined, Number(o.total))}
+                          className="pop-btn-green px-4 py-2.5 rounded-xl font-extrabold text-sm cursor-pointer disabled:opacity-50"
+                        >
+                          تم التسليم (مقبوض كاش) ✓
+                        </button>
+                        {canCreateDebt && (
+                          <button
+                            disabled={isBusy}
+                            onClick={() => void handleIncomingAction(o.id, 'completed', undefined, Number(o.paid))}
+                            className="px-4 py-2.5 rounded-xl bg-[#fff8d6] border-2 border-[#f0c419] text-[#7c3f1c] font-extrabold text-sm cursor-pointer disabled:opacity-50"
+                          >
+                            تسليم بالدين
+                          </button>
+                        )}
+                        <button
+                          disabled={isBusy}
+                          onClick={() => void openOrderInvoice(o)}
+                          className="px-4 py-2.5 rounded-xl bg-[#173a1f] text-white font-extrabold text-sm inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                        >
+                          <Printer className="w-4 h-4" />
+                          طباعة 80mm
+                        </button>
+                        <button
+                          disabled={isBusy}
+                          onClick={() => void handleIncomingAction(o.id, 'cancelled')}
+                          className="px-4 py-2.5 rounded-xl bg-[#ffe6ed] text-[#9b1c3f] font-extrabold text-sm cursor-pointer disabled:opacity-50"
+                        >
+                          إلغاء الطلب
+                        </button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+
+            {closedOrders.length > 0 && (
+              <section className="space-y-3 pt-2">
+                <h3 className="text-base font-black text-[#5b695c]">الطلبات السابقة ({closedOrders.length})</h3>
+                <div className="space-y-2.5">
+                  {closedOrders.map((o) => (
+                    <div
+                      key={o.id}
+                      className="rounded-2xl bg-white border border-[#e2e8d9] p-4 space-y-2.5"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="font-extrabold text-[#173a1f]">
+                          #{o.id} — {o.customer_name}{' '}
+                          <span className="text-xs font-bold text-[#5b695c]">
+                            ({o.source === 'app' ? 'تطبيق' : 'كاشير'})
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-black text-[#d95400]">{formatMoney(o.total)}</span>
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold border ${ORDER_STATUS_META[o.status].bg} ${ORDER_STATUS_META[o.status].color}`}
+                          >
+                            {ORDER_STATUS_META[o.status].label}
+                          </span>
+                          <button
+                            disabled={ordersBusyId === o.id}
+                            onClick={() => void openOrderInvoice(o)}
+                            className="p-2 rounded-lg bg-[#f1f4ea] text-[#173a1f] cursor-pointer"
+                            title="طباعة الفاتورة"
+                          >
+                            <Printer className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                      <OrderItemsList items={o.items} compact />
+                    </div>
+                  ))}
+                </div>
+              </section>
+            )}
+          </main>
+        )}
 
         {/* Printable 80mm Thermal Invoice Preview Modal */}
         {invoice && (

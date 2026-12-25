@@ -42,14 +42,18 @@ export function CustomerProvider({ children }: { children: ReactNode }) {
 
   const refreshProfile = useCallback(async () => {
     const { data } = await supabase.auth.getSession();
-    if (!data.session) return;
+    if (!data.session) {
+      setProfile(null);
+      setCustomer(null);
+      localStorage.removeItem(CUST_KEY);
+      return;
+    }
     try {
       const res = await callRpc<CustomerProfileResponse>('get_customer_profile', {});
       setProfile(res);
       setCustomer(res.customer);
       localStorage.setItem(CUST_KEY, JSON.stringify(res.customer));
     } catch {
-      // Clear stale local customer if JWT doesn't own a customer row (e.g., staff session or pre-011 cache)
       setProfile(null);
       setCustomer(null);
       localStorage.removeItem(CUST_KEY);
@@ -58,6 +62,18 @@ export function CustomerProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void refreshProfile();
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') {
+        setProfile(null);
+        setCustomer(null);
+        localStorage.removeItem(CUST_KEY);
+      } else if (event === 'SIGNED_IN') {
+        void refreshProfile();
+      }
+    });
+    return () => {
+      sub.subscription.unsubscribe();
+    };
   }, [refreshProfile]);
 
   const registerOrLogin = async (name: string, phone: string, inviteCode?: string) => {

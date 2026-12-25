@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   ShoppingBag,
+  LayoutDashboard,
   Blend,
   User,
   Package,
@@ -26,6 +28,7 @@ import { CartDrawer } from '../components/CartDrawer';
 import { SmartImage } from '../components/SmartImage';
 import { IntroSplash } from '../components/IntroSplash';
 import { FeaturedDrinkDeck } from '../components/FeaturedDrinkDeck';
+import { OrderItemsList } from '../components/OrderItemsList';
 
 type ViewTab = 'home' | 'account' | 'track';
 
@@ -46,6 +49,43 @@ export function CustomerApp() {
   const [cartOpen, setCartOpen] = useState(false);
   const [toast, setToast] = useState('');
   const [showSplash, setShowSplash] = useState(true);
+  const [staffPortal, setStaffPortal] = useState<{ label: string; to: string } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const checkStaff = async () => {
+      try {
+        const { data } = await supabase.auth.getSession();
+        const session = data.session;
+        if (!session || session.user?.is_anonymous) {
+          if (!cancelled) setStaffPortal(null);
+          return;
+        }
+        const prof = await callRpc<{ role: 'owner' | 'assistant' | 'driver' }>('get_my_staff_profile');
+        if (cancelled) return;
+        if (prof?.role === 'owner') {
+          setStaffPortal({ label: 'لوحة المعلم', to: '/admin' });
+        } else if (prof?.role === 'assistant') {
+          setStaffPortal({ label: 'واجهة الكاشير', to: '/pos' });
+        } else if (prof?.role === 'driver') {
+          setStaffPortal({ label: 'واجهة الدلفري', to: '/driver' });
+        } else {
+          setStaffPortal(null);
+        }
+      } catch {
+        if (!cancelled) setStaffPortal(null);
+      }
+    };
+
+    void checkStaff();
+    const { data: sub } = supabase.auth.onAuthStateChange(() => {
+      void checkStaff();
+    });
+    return () => {
+      cancelled = true;
+      sub.subscription.unsubscribe();
+    };
+  }, []);
 
   // Auth form
   const [regName, setRegName] = useState(customer?.name ?? '');
@@ -327,6 +367,15 @@ export function CustomerApp() {
               >
                 {s.isOpen ? 'مفتوح الآن' : 'مغلق الآن'}
               </span>
+            )}
+            {staffPortal && (
+              <Link
+                to={staffPortal.to}
+                className="shrink-0 inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-full bg-[#173a1f] text-[#ffd000] font-display font-extrabold text-xs sm:text-sm whitespace-nowrap shadow-[0_3px_0_#0b1f10]"
+              >
+                <LayoutDashboard className="w-4 h-4 shrink-0" />
+                <span>{staffPortal.label}</span>
+              </Link>
             )}
             <button
               onClick={() => setCartOpen(true)}
@@ -966,6 +1015,8 @@ export function CustomerApp() {
                           })}
                         </div>
                       )}
+
+                      <OrderItemsList items={(tracked as { items?: unknown }).items} compact />
 
                       <div className="text-xs space-y-1.5 bg-white border border-[#e2e8d9] rounded-xl p-3">
                         <div className="flex justify-between">

@@ -197,7 +197,7 @@ Deno.serve(async (req) => {
       .update({ status: "pending", claimed_at: null, error_message: String(err) })
       .in("id", claimed.map((c) => c.id));
     return new Response(JSON.stringify({ ok: false, error: `oauth_error: ${String(err)}` }), {
-      status: 502,
+      status: 500,
       headers: { "Content-Type": "application/json" },
     });
   }

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { X, Plus, Minus, Trash2, Truck, Store, CheckCircle2, ShoppingBag } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useCustomer } from '../context/CustomerContext';
-import { callRpc, translateError } from '../lib/supabase';
+import { callRpc, translateError, supabase } from '../lib/supabase';
 import { formatMoney } from '../lib/format';
 import { toServerItemPayload, type OrderRecord, type ShopStatus } from '../lib/types';
 
@@ -61,6 +61,13 @@ export function CartDrawer({ open, shopStatus, onClose, onRequireAuth, onOrderCr
   const submitOrder = async () => {
     setError('');
     if (!customer) {
+      const { data: sessData } = await supabase.auth.getSession();
+      if (!sessData.session) {
+        await refreshProfile();
+        onClose();
+        onRequireAuth();
+        return;
+      }
       onClose();
       onRequireAuth();
       return;

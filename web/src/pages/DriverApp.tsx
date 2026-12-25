@@ -1,10 +1,21 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Phone, MapPin, CheckCircle2, RefreshCw, Bike, LogOut } from 'lucide-react';
+import { ArrowRight, Phone, MapPin, CheckCircle2, RefreshCw, Bike, LogOut, Bell, BellRing } from 'lucide-react';
 import { callRpc, supabase, translateError } from '../lib/supabase';
 import { formatMoney, ORDER_STATUS_META } from '../lib/format';
 import type { OrderRecord } from '../lib/types';
 import { StaffAuthGate, type StaffProfile } from '../components/StaffAuthGate';
+import { OrderItemsList } from '../components/OrderItemsList';
+import {
+  getBrowserNotificationPermission,
+  requestBrowserNotificationPermission,
+  notifyStaffOrder,
+  type BrowserNotifPermission,
+} from '../lib/notifications';
+
+type DriverOrder = OrderRecord & {
+  items?: unknown;
+};
 
 export function DriverApp() {
   return (
@@ -16,10 +27,12 @@ export function DriverApp() {
 
 function DriverAppInner({ staff, signOut }: { staff: StaffProfile; signOut: () => Promise<void> }) {
   const driverId = staff.deviceId;
-  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [orders, setOrders] = useState<DriverOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [toast, setToast] = useState('');
+  const [notifPerm, setNotifPerm] = useState<BrowserNotifPermission>(() => getBrowserNotificationPermission());
+  const seenAssignedIdsRef = useRef<Set<number> | null>(null);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -28,13 +41,32 @@ function DriverAppInner({ staff, signOut }: { staff: StaffProfile; signOut: () =
   };
 
   const loadOrders = useCallback(async () => {
-    setLoading(true);
     try {
-      const res = await callRpc<{ orders: OrderRecord[] }>('get_orders_for_staff', {
+      const res = await callRpc<{ orders: DriverOrder[] }>('get_orders_for_staff', {
         p_device_id: driverId,
         p_limit: 50,
       });
-      setOrders(res.orders);
+      const list = res.orders ?? [];
+      setOrders(list);
+
+      if (seenAssignedIdsRef.current === null) {
+        seenAssignedIdsRef.current = new Set(list.map((o) => o.id));
+      } else {
+        const newAssigned = list.filter(
+          (o) => o.status === 'driver' && !seenAssignedIdsRef.current!.has(o.id),
+        );
+        list.forEach((o) => seenAssignedIdsRef.current!.add(o.id));
+        if (newAssigned.length > 0) {
+          const newest = newAssigned[0];
+          notifyStaffOrder({
+            title: `طلب توصيل جديد #${newest.id}`,
+            body: `${newest.customer_name}${newest.area ? ` — ${newest.area}` : ''}`,
+            tag: `nectar-driver-${newest.id}`,
+            hashRoute: '#/driver',
+          });
+          showToast(`وصلك طلب توصيل جديد #${newest.id}!`);
+        }
+      }
     } catch (err) {
       showToast(translateError(err));
     } finally {
@@ -63,7 +95,17 @@ function DriverAppInner({ staff, signOut }: { staff: StaffProfile; signOut: () =
     };
   }, [loadOrders]);
 
-  const markDelivered = async (o: OrderRecord, collectFull: boolean) => {
+  const handleEnableNotif = async () => {
+    const res = await requestBrowserNotificationPermission();
+    setNotifPerm(res);
+    if (res === 'granted') {
+      showToast('تم تفعيل إشعارات الطلبات بنجاح!');
+    } else if (res === 'denied') {
+      showToast('الإشعارات محظورة من إعدادات المتصفح — اسمح بها من إعدادات الموقع.');
+    }
+  };
+
+  const markDelivered = async (o: DriverOrder, collectFull: boolean) => {
     setBusyId(o.id);
     try {
       await callRpc('update_order_status', {
@@ -93,18 +135,38 @@ function DriverAppInner({ staff, signOut }: { staff: StaffProfile; signOut: () =
       )}
 
       <header className="sticky top-0 z-30 bg-white border-b-2 border-[#e2e8d9]">
-        <div className="max-w-xl mx-auto px-4 py-3 flex items-center justify-between gap-2">
+        <div className="max-w-xl mx-auto px-3 sm:px-4 py-3 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-10 h-10 shrink-0 rounded-2xl bg-[#173a1f] flex items-center justify-center text-[#ffd000]">
               <Bike className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-lg font-black text-[#173a1f] truncate">واجهة شب التوصيل</h1>
-              <div className="text-[11px] font-bold text-[#5b695c]">تظهر الطلبات المسندة لك فقط</div>
+              <h1 className="text-base sm:text-lg font-black text-[#173a1f] truncate">واجهة التوصيل</h1>
+              <div className="text-[11px] font-bold text-[#5b695c] truncate">الطلبات المسندة لك فقط</div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
+            {notifPerm !== 'unsupported' && (
+              notifPerm === 'granted' ? (
+                <span
+                  className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-[#eef7e4] border border-[#6ec425] text-[#2c6610] text-xs font-extrabold"
+                  title="الإشعارات مفعّلة"
+                >
+                  <BellRing className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">شغّالة</span>
+                </span>
+              ) : (
+                <button
+                  onClick={() => void handleEnableNotif()}
+                  className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-[#fff8d6] border-2 border-[#f0c419] text-[#7c3f1c] text-xs font-extrabold cursor-pointer"
+                  title="تفعيل إشعارات الطلبات"
+                >
+                  <Bell className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">إشعارات</span>
+                </button>
+              )
+            )}
             <button
               onClick={() => void loadOrders()}
               className="p-2 rounded-xl bg-[#fafbf7] border-2 border-[#e2e8d9] cursor-pointer"
@@ -114,14 +176,14 @@ function DriverAppInner({ staff, signOut }: { staff: StaffProfile; signOut: () =
             </button>
             <button
               onClick={() => void signOut()}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#ffe6ed] text-[#9b1c3f] font-extrabold text-xs cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-[#ffe6ed] text-[#9b1c3f] font-extrabold text-xs cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
               خروج
             </button>
             <Link
               to="/"
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-[#6ec425] text-[#112613] font-extrabold text-xs"
+              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-[#6ec425] text-[#112613] font-extrabold text-xs"
             >
               <ArrowRight className="w-3.5 h-3.5" />
               المتجر
@@ -182,6 +244,8 @@ function DriverAppInner({ staff, signOut }: { staff: StaffProfile; signOut: () =
                       </a>
                     )}
                   </div>
+
+                  <OrderItemsList items={o.items} compact />
 
                   <div className="flex items-center justify-between bg-[#fff8d6] border border-[#f0c419] rounded-2xl px-4 py-3">
                     <span className="text-sm font-extrabold text-[#7c3f1c]">المطلوب تحصيله</span>

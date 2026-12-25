@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
@@ -22,12 +22,29 @@ import {
   Lock,
   Unlock,
   LogOut,
+  Bell,
+  BellRing,
 } from 'lucide-react';
-import { callRpc, translateError } from '../lib/supabase';
+import { callRpc, supabase, translateError } from '../lib/supabase';
 import { formatMoney, ORDER_STATUS_META } from '../lib/format';
 import { assetUrl, getMenuImage, getOfferImage } from '../lib/media';
 import type { ContactItem, CustomerUser, ExtraItem, MenuItem, OfferItem, OrderRecord, ShopStatus } from '../lib/types';
 import { StaffAuthGate, type StaffProfile } from '../components/StaffAuthGate';
+import { OrderItemsList } from '../components/OrderItemsList';
+import {
+  getBrowserNotificationPermission,
+  requestBrowserNotificationPermission,
+  notifyStaffOrder,
+  type BrowserNotifPermission,
+} from '../lib/notifications';
+
+type StaffOrder = OrderRecord & {
+  source?: string;
+  phone?: string | null;
+  pickup_time?: string | null;
+  assigned_driver_id?: string | null;
+  items?: unknown;
+};
 
 type AdminSection = 'home' | 'shop' | 'menu' | 'offers' | 'extras' | 'contacts' | 'orders' | 'debts' | 'report' | 'people';
 
@@ -103,7 +120,9 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
   const deviceId = staff.deviceId;
   const [section, setSection] = useState<AdminSection>('home');
   const [bundle, setBundle] = useState<OwnerBundle | null>(null);
-  const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const [orders, setOrders] = useState<StaffOrder[]>([]);
+  const [notifPerm, setNotifPerm] = useState<BrowserNotifPermission>(() => getBrowserNotificationPermission());
+  const seenOrderIdsRef = useRef<Set<number> | null>(null);
   const [debts, setDebts] = useState<DebtRow[]>([]);
   const [report, setReport] = useState<DailyReport | null>(null);
   const [reportDate, setReportDate] = useState('');
@@ -205,11 +224,31 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
 
   const loadOrders = useCallback(async () => {
     try {
-      const res = await callRpc<{ orders: OrderRecord[] }>('get_orders_for_staff', {
+      const res = await callRpc<{ orders: StaffOrder[] }>('get_orders_for_staff', {
         p_device_id: deviceId,
         p_limit: 50,
       });
-      setOrders(res.orders);
+      const list = res.orders ?? [];
+      setOrders(list);
+
+      if (seenOrderIdsRef.current === null) {
+        seenOrderIdsRef.current = new Set(list.map((o) => o.id));
+      } else {
+        const newAppOrders = list.filter(
+          (o) => o.source === 'app' && o.status === 'prep' && !seenOrderIdsRef.current!.has(o.id),
+        );
+        list.forEach((o) => seenOrderIdsRef.current!.add(o.id));
+        if (newAppOrders.length > 0) {
+          const newest = newAppOrders[0];
+          notifyStaffOrder({
+            title: `طلب تطبيق جديد #${newest.id}`,
+            body: `${newest.customer_name} — ${formatMoney(newest.total)}`,
+            tag: `nectar-order-${newest.id}`,
+            hashRoute: '#/admin',
+          });
+          notify(`وصل طلب جديد #${newest.id}!`);
+        }
+      }
     } catch (err) {
       notify(translateError(err), 'err');
     }
@@ -242,6 +281,33 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
   useEffect(() => {
     void loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    void loadOrders();
+    const ch = supabase
+      .channel('nectar-admin-orders-live')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => {
+        void loadOrders();
+      })
+      .subscribe();
+    const poll = window.setInterval(() => {
+      void loadOrders();
+    }, 15000);
+    return () => {
+      void supabase.removeChannel(ch);
+      window.clearInterval(poll);
+    };
+  }, [loadOrders]);
+
+  const handleEnableNotif = async () => {
+    const res = await requestBrowserNotificationPermission();
+    setNotifPerm(res);
+    if (res === 'granted') {
+      notify('تم تفعيل إشعارات الطلبات وصوت الرنّة بنجاح!');
+    } else if (res === 'denied') {
+      notify('الإشعارات محظورة من المتصفح — اسمح بها من إعدادات الموقع.', 'err');
+    }
+  };
 
   useEffect(() => {
     if (section === 'orders') void loadOrders();
@@ -501,6 +567,9 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
     driverId?: string,
     paidOverride?: number,
   ) => {
+    if (status === 'cancelled' && !window.confirm(`هل أنت متأكد من إلغاء الطلب #${orderId}؟`)) {
+      return;
+    }
     setBusy(true);
     try {
       await callRpc('update_order_status', {
@@ -608,6 +677,8 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
   };
 
   const drivers = (bundle?.devices ?? []).filter((d) => d.role === 'driver');
+  const openOrdersCount = orders.filter((o) => o.status === 'prep' || o.status === 'driver').length;
+  const prepOrdersCount = orders.filter((o) => o.status === 'prep').length;
 
   return (
     <div className="min-h-screen bg-[#fafbf7] text-[#182218] pb-14">
@@ -629,42 +700,65 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
 
       {/* Simple Large Top Header */}
       <header className="sticky top-0 z-30 bg-white border-b-2 border-[#e2e8d9]">
-        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 shrink-0 rounded-2xl bg-[#6ec425] flex items-center justify-center shadow-[0_3px_0_#4a8d11]">
-              <Store className="w-6 h-6 text-[#112613]" />
+        <div className="max-w-5xl mx-auto px-3 sm:px-4 py-3 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-2xl bg-[#6ec425] flex items-center justify-center shadow-[0_3px_0_#4a8d11]">
+              <Store className="w-5 h-5 sm:w-6 sm:h-6 text-[#112613]" />
             </div>
             <div className="min-w-0">
-              <h1 className="text-lg sm:text-xl font-black text-[#173a1f] truncate">لوحة المعلم — نكتار</h1>
-              <div className="text-xs font-bold text-[#5b695c]">
+              <h1 className="text-base sm:text-xl font-black text-[#173a1f] whitespace-nowrap">
+                لوحة المعلم<span className="hidden sm:inline"> — نكتار</span>
+              </h1>
+              <div className="text-[11px] sm:text-xs font-bold text-[#5b695c] whitespace-nowrap">
                 {bundle?.shopStatus.isOpen ? 'المحل الآن: مفتوح' : 'المحل الآن: مغلق'}
               </div>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {notifPerm !== 'unsupported' && (
+              notifPerm === 'granted' ? (
+                <span
+                  className="inline-flex items-center gap-1 px-2.5 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl bg-[#eef7e4] border-2 border-[#6ec425] text-[#2c6610] font-extrabold text-xs whitespace-nowrap"
+                  title="إشعارات الطلبات مفعّلة"
+                >
+                  <BellRing className="w-4 h-4" />
+                  <span className="hidden md:inline">الإشعارات شغّالة</span>
+                </span>
+              ) : (
+                <button
+                  onClick={() => void handleEnableNotif()}
+                  className="inline-flex items-center gap-1 px-2.5 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl bg-[#fff8d6] border-2 border-[#f0c419] text-[#7c3f1c] font-extrabold text-xs whitespace-nowrap cursor-pointer"
+                  title="تفعيل إشعارات الطلبات"
+                >
+                  <Bell className="w-4 h-4" />
+                  <span className="hidden md:inline">تفعيل الإشعارات</span>
+                </button>
+              )
+            )}
             {section !== 'home' && (
               <button
                 onClick={() => setSection('home')}
-                className="px-4 py-2.5 rounded-2xl bg-[#eef7e4] border-2 border-[#6ec425] text-[#173a1f] font-extrabold text-sm cursor-pointer whitespace-nowrap"
+                className="px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl bg-[#eef7e4] border-2 border-[#6ec425] text-[#173a1f] font-extrabold text-xs sm:text-sm cursor-pointer whitespace-nowrap"
               >
-                القائمة الرئيسية
+                الرئيسية
               </button>
             )}
             <Link
               to="/"
-              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-[#173a1f] text-white font-extrabold text-sm whitespace-nowrap"
+              className="inline-flex items-center gap-1 px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl bg-[#173a1f] text-white font-extrabold text-xs sm:text-sm whitespace-nowrap"
             >
               <ArrowRight className="w-4 h-4" />
-              شاهد الموقع
+              <span className="hidden sm:inline">شاهد الموقع</span>
+              <span className="sm:hidden">الموقع</span>
             </Link>
             <button
               onClick={() => void signOut()}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl bg-[#ffe6ed] text-[#9b1c3f] font-extrabold text-sm whitespace-nowrap cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl bg-[#ffe6ed] text-[#9b1c3f] font-extrabold text-xs sm:text-sm whitespace-nowrap cursor-pointer"
               title="تسجيل خروج"
             >
               <LogOut className="w-4 h-4" />
-              خروج
+              <span className="hidden sm:inline">خروج</span>
             </button>
           </div>
         </div>
@@ -753,9 +847,21 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
               </div>
             </div>
 
-            {/* 8 Giant Touch-Friendly Section Cards */}
+            {/* Giant Touch-Friendly Section Cards (Live Orders First!) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {[
+                {
+                  id: 'orders' as const,
+                  title: 'الطلبات المباشرة',
+                  desc:
+                    openOrdersCount > 0
+                      ? `${prepOrdersCount} قيد التحضير • ${openOrdersCount} طلب مفتوح الآن`
+                      : 'لا توجد طلبات مفتوحة حالياً — اضغط للعرض',
+                  bg: openOrdersCount > 0 ? 'bg-[#fff0dc] border-[#ff6b00]' : 'bg-white border-[#e2e8d9]',
+                  iconBg: 'bg-[#ff6b00] text-white',
+                  icon: ClipboardList,
+                  badge: openOrdersCount,
+                },
                 {
                   id: 'shop' as const,
                   title: 'أوقات الدوام والخصومات',
@@ -763,6 +869,7 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
                   bg: 'bg-[#fff0dc] border-[#ff9d4d]',
                   iconBg: 'bg-[#ff6b00] text-white',
                   icon: Clock,
+                  badge: 0,
                 },
                 {
                   id: 'menu' as const,
@@ -771,6 +878,7 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
                   bg: 'bg-[#eaf7da] border-[#7ec937]',
                   iconBg: 'bg-[#6ec425] text-[#112613]',
                   icon: CupSoda,
+                  badge: 0,
                 },
                 {
                   id: 'offers' as const,
@@ -779,6 +887,7 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
                   bg: 'bg-[#fff8d6] border-[#f0c419]',
                   iconBg: 'bg-[#ffd000] text-[#173a1f]',
                   icon: Gift,
+                  badge: 0,
                 },
                 {
                   id: 'extras' as const,
@@ -787,6 +896,7 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
                   bg: 'bg-[#fdebf2] border-[#f472a1]',
                   iconBg: 'bg-[#ec2a6e] text-white',
                   icon: PlusCircle,
+                  badge: 0,
                 },
                 {
                   id: 'contacts' as const,
@@ -795,14 +905,7 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
                   bg: 'bg-[#e8f4ff] border-[#7ab8f5]',
                   iconBg: 'bg-[#173a1f] text-white',
                   icon: Phone,
-                },
-                {
-                  id: 'orders' as const,
-                  title: 'الطلبات المباشرة',
-                  desc: 'شاهد الطلبات وأرسلها مع شب التوصيل',
-                  bg: 'bg-white border-[#e2e8d9]',
-                  iconBg: 'bg-[#ff6b00] text-white',
-                  icon: ClipboardList,
+                  badge: 0,
                 },
                 {
                   id: 'debts' as const,
@@ -811,6 +914,7 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
                   bg: 'bg-white border-[#e2e8d9]',
                   iconBg: 'bg-[#ec2a6e] text-white',
                   icon: BookOpen,
+                  badge: 0,
                 },
                 {
                   id: 'report' as const,
@@ -819,6 +923,7 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
                   bg: 'bg-[#eef7e4] border-[#6ec425]',
                   iconBg: 'bg-[#173a1f] text-[#ffd000]',
                   icon: BarChart3,
+                  badge: 0,
                 },
                 {
                   id: 'people' as const,
@@ -827,6 +932,7 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
                   bg: 'bg-white border-[#e2e8d9]',
                   iconBg: 'bg-[#5b695c] text-white',
                   icon: Users,
+                  badge: 0,
                 },
               ].map((tile) => {
                 const Icon = tile.icon;
@@ -834,8 +940,13 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
                   <button
                     key={tile.id}
                     onClick={() => setSection(tile.id)}
-                    className={`text-right rounded-3xl border-2 ${tile.bg} p-5 pop-shadow transition hover:-translate-y-1 cursor-pointer flex items-start gap-4`}
+                    className={`relative text-right rounded-3xl border-2 ${tile.bg} p-5 pop-shadow transition hover:-translate-y-1 cursor-pointer flex items-start gap-4`}
                   >
+                    {tile.badge > 0 && (
+                      <span className="absolute top-3 left-3 min-w-7 h-7 px-2 rounded-full bg-[#ec2a6e] text-white text-xs font-black inline-flex items-center justify-center shadow-md animate-pulse">
+                        {tile.badge}
+                      </span>
+                    )}
                     <span className={`w-14 h-14 shrink-0 rounded-2xl flex items-center justify-center ${tile.iconBg}`}>
                       <Icon className="w-7 h-7" />
                     </span>
@@ -1255,8 +1366,32 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
               {orders.map((o) => (
                 <div key={o.id} className="rounded-3xl bg-white border-2 border-[#e2e8d9] p-5 space-y-3 pop-shadow">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xl font-black text-[#173a1f]">
-                      طلب #{o.id} — {o.customer_name}
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xl font-black text-[#173a1f]">
+                          طلب #{o.id} — {o.customer_name}
+                        </span>
+                        {o.source && (
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-xs font-extrabold ${
+                              o.source === 'app'
+                                ? 'bg-[#eef7e4] text-[#2c6610] border border-[#6ec425]'
+                                : 'bg-[#f1f4ea] text-[#4a574b] border border-[#d4dcc8]'
+                            }`}
+                          >
+                            {o.source === 'app' ? 'طلب تطبيق' : 'كاشير'}
+                          </span>
+                        )}
+                      </div>
+                      {o.phone && (
+                        <a
+                          href={`tel:${o.phone.replace(/[^0-9+]/g, '')}`}
+                          className="inline-flex items-center gap-1.5 text-sm font-extrabold text-[#4f9612]"
+                        >
+                          <Phone className="w-4 h-4" />
+                          <span dir="ltr" className="font-mono">{o.phone}</span>
+                        </a>
+                      )}
                     </div>
                     <span
                       className={`px-3 py-1 rounded-full text-sm font-extrabold border-2 ${ORDER_STATUS_META[o.status].bg} ${ORDER_STATUS_META[o.status].color}`}
@@ -1268,6 +1403,7 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
                     {o.type === 'delivery' ? `توصيل: ${o.area ?? ''} ${o.address_detail ?? ''}` : 'استلام من المحل'} • الإجمالي:{' '}
                     <span className="text-[#d95400]">{formatMoney(o.total)}</span> • المدفوع: {formatMoney(o.paid)}
                   </div>
+                  <OrderItemsList items={o.items} />
                   {o.status !== 'completed' && o.status !== 'cancelled' && (
                     <div className="flex flex-wrap gap-2">
                       {drivers.map((d) => (

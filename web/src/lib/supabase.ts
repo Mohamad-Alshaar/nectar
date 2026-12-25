@@ -76,12 +76,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   invalid_fcm_token_length: 'رمز الإشعارات طويل جداً وغير صالح.',
   cannot_lower_paid_amount: 'لا يمكن خفض المبلغ المدفوع إلا من قِبل المعلم الرئيسي.',
   loyalty_permission_required: 'صرف مكافأة الأختام متاح للمعلم الرئيسي فقط.',
-  invalid_image_url: 'رابط الصورة غير صالح (يجب أن يبدأ بـ /images/ أو https://).',
-  invalid_sizes_format: 'تنسيق الأحجام والأسعار غير صالح.',
-  invalid_size_label: 'اسم الحجم غير صالح.',
-  'Anonymous sign-ins are disabled': 'يرجى تفعيل Anonymous Sign-Ins في Supabase → Authentication → Providers.',
-  'Invalid login credentials': 'اسم المستخدم أو كلمة السر غير صحيحة.',
-  'Email not confirmed': 'الحساب بحاجة لتأكيد البريد من لوحة Supabase.',
+  invalid_image_url: 'رابط الصورة غير صالح (يجب أن يبدأ بـ https:// أو يكون من صور المحل).',
+  'Failed to fetch': 'تعذّر الاتصال بالسيرفر، تأكد من اتصال الإنترنت وحاول مجدداً.',
+  'permission denied for function': 'انتهت جلسة الدخول، يرجى تسجيل الدخول مجدداً.',
 };
 
 export function translateError(raw: unknown): string {

@@ -9,12 +9,7 @@ import { PosCashier } from './pages/PosCashier';
 import { DriverApp } from './pages/DriverApp';
 import { supabase, translateError } from './lib/supabase';
 
-/**
- * Global PASSWORD_RECOVERY handler mounted above HashRouter so clicking
- * a Supabase password reset email link (which lands on `/` with `#access_token=...&type=recovery`)
- * always presents the new-password modal without losing the recovery session.
- */
-function GlobalPasswordRecovery() {
+function GlobalPasswordRecoveryModal() {
   const [open, setOpen] = useState(false);
   const [newPassword, setNewPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -22,12 +17,11 @@ function GlobalPasswordRecovery() {
   const [done, setDone] = useState(false);
 
   useEffect(() => {
-    if (window.location.hash.includes('type=recovery')) {
-      setOpen(true);
-    }
     const { data: sub } = supabase.auth.onAuthStateChange((event) => {
       if (event === 'PASSWORD_RECOVERY') {
         setOpen(true);
+        setDone(false);
+        setError('');
       }
     });
     return () => {
@@ -37,7 +31,7 @@ function GlobalPasswordRecovery() {
 
   if (!open) return null;
 
-  const submit = async (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
     if (newPassword.length < 6) {
@@ -52,9 +46,8 @@ function GlobalPasswordRecovery() {
       setNewPassword('');
       window.setTimeout(() => {
         setOpen(false);
-        setDone(false);
         window.location.hash = '#/admin';
-      }, 1200);
+      }, 1000);
     } catch (err) {
       setError(translateError(err));
     } finally {
@@ -65,22 +58,21 @@ function GlobalPasswordRecovery() {
   return (
     <div className="fixed inset-0 z-[200] bg-[#173a1f]/70 backdrop-blur-xs flex items-center justify-center p-4">
       <form
-        onSubmit={submit}
+        onSubmit={handleSave}
         className="w-full max-w-md bg-white border-2 border-[#e2e8d9] rounded-[2rem] p-6 sm:p-7 space-y-4 pop-shadow"
       >
         <div className="w-14 h-14 mx-auto rounded-2xl bg-[#6ec425] text-[#112613] flex items-center justify-center">
-          <KeyRound className="w-7 h-7" />
+          <KeyRound className="w-7 h-7"/>
         </div>
-        <h1 className="text-2xl font-black text-center text-[#173a1f]">تعيين كلمة سر جديدة</h1>
+        <h2 className="text-2xl font-black text-center text-[#173a1f]">تعيين كلمة سر جديدة</h2>
         {done ? (
           <div className="rounded-xl bg-[#eef7e4] border-2 border-[#6ec425] text-[#173a1f] text-sm font-bold p-3 text-center">
-            تم تغيير كلمة السر بنجاح! جاري تحويلك إلى لوحة المعلم…
+            تم تغيير كلمة السر بنجاح! جاري تحويلك للوحة المعلم…
           </div>
         ) : (
           <>
             <input
               type="password"
-              autoComplete="new-password"
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
               placeholder="اكتب كلمة السر الجديدة (6 أحرف على الأقل)"
@@ -108,14 +100,14 @@ export default function App() {
   return (
     <CustomerProvider>
       <CartProvider>
-        <GlobalPasswordRecovery />
         <HashRouter>
+          <GlobalPasswordRecoveryModal/>
           <Routes>
-            <Route path="/" element={<CustomerApp />} />
-            <Route path="/pos" element={<PosCashier />} />
-            <Route path="/admin" element={<AdminDashboard />} />
-            <Route path="/driver" element={<DriverApp />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
+            <Route path="/" element={<CustomerApp/>} />
+            <Route path="/pos" element={<PosCashier/>} />
+            <Route path="/admin" element={<AdminDashboard/>} />
+            <Route path="/driver" element={<DriverApp/>} />
+            <Route path="*" element={<Navigate replace to="/"/>} />
           </Routes>
         </HashRouter>
       </CartProvider>
