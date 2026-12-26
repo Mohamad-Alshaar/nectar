@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { X, Plus, Minus, Trash2, Truck, Store, CheckCircle2, ShoppingBag } from 'lucide-react';
+import { X, Plus, Minus, Trash2, Truck, Store, CheckCircle2, ShoppingBag, Clock, MessageSquare } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useCustomer } from '../context/CustomerContext';
 import { callRpc, translateError, supabase } from '../lib/supabase';
-import { formatMoney } from '../lib/format';
+import { formatCustomerOrderCode, formatMoney, formatOrderTime } from '../lib/format';
 import { toServerItemPayload, type OrderRecord, type ShopStatus } from '../lib/types';
 
 interface Props {
@@ -30,7 +30,7 @@ interface OrderResult {
 }
 
 export function CartDrawer({ open, shopStatus, onClose, onRequireAuth, onOrderCreated }: Props) {
-  const { items, subtotal, updateQty, removeItem, clearCart } = useCart();
+  const { items, subtotal, updateQty, updateNotes, removeItem, clearCart } = useCart();
   const { customer, profile, refreshProfile, setLastOrderId } = useCustomer();
 
   const [type, setType] = useState<'delivery' | 'pickup'>('delivery');
@@ -123,10 +123,24 @@ export function CartDrawer({ open, shopStatus, onClose, onRequireAuth, onOrderCr
 
         {result ? (
           <div className="rounded-2xl bg-[#eef7e4] border-2 border-[#6ec425] p-4 space-y-3">
-            <div className="flex items-center gap-2 text-[#173a1f] font-extrabold text-lg">
-              <CheckCircle2 className="w-6 h-6 text-[#4f9612]" />
-              وصل طلبك بنجاح! رقم #{result.order.id}
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 text-[#173a1f] font-extrabold text-lg">
+                <CheckCircle2 className="w-6 h-6 text-[#4f9612] shrink-0" />
+                وصل طلبك بنجاح!
+              </div>
+              <span
+                dir="ltr"
+                className="px-2.5 py-1 rounded-full bg-white border border-[#6ec425] text-[11px] font-mono font-black text-[#173a1f]"
+              >
+                {formatCustomerOrderCode(result.order.id)}
+              </span>
             </div>
+            {result.order.created_at && (
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#4a574b]">
+                <Clock className="w-3.5 h-3.5 text-[#4f9612]" />
+                <span>{formatOrderTime(result.order.created_at)}</span>
+              </div>
+            )}
             <div className="text-sm space-y-1.5 bg-white rounded-xl p-3 border border-[#d6e9c2]">
               <div className="flex justify-between">
                 <span className="text-[#5b695c]">قيمة الأصناف</span>
@@ -175,47 +189,62 @@ export function CartDrawer({ open, shopStatus, onClose, onRequireAuth, onOrderCr
           </div>
         ) : (
           <>
-            <div className="space-y-2 mb-4">
+            <div className="space-y-2.5 mb-4">
               {items.map((item) => (
                 <div
                   key={item.key}
-                  className="bg-[#fafbf7] border-2 border-[#e2e8d9] rounded-2xl p-3 flex items-center justify-between gap-3"
+                  className="bg-[#fafbf7] border-2 border-[#e2e8d9] rounded-2xl p-3 space-y-2"
                 >
-                  <div className="min-w-0">
-                    <div className="font-extrabold text-sm text-[#173a1f] truncate">{item.name}</div>
-                    <div className="text-xs text-[#5b695c]">
-                      {item.size}
-                      {item.sugar ? ` • سكر: ${item.sugar}` : ''}
-                      {item.ice ? ` • ثلج: ${item.ice}` : ''}
-                      {item.texture ? ` • ${item.texture}` : ''}
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-extrabold text-sm text-[#173a1f] truncate">{item.name}</div>
+                      <div className="text-xs text-[#5b695c]">
+                        {item.size}
+                        {item.sugar ? ` • سكر: ${item.sugar}` : ''}
+                        {item.ice ? ` • ثلج: ${item.ice}` : ''}
+                        {item.texture ? ` • ${item.texture}` : ''}
+                      </div>
+                      {item.extras && item.extras.length > 0 && (
+                        <div className="text-xs text-[#d95400] font-semibold">+ {item.extras.join('، ')}</div>
+                      )}
+                      <div className="text-xs font-extrabold text-[#173a1f] mt-1">
+                        {formatMoney(item.unitPrice * item.qty)}
+                      </div>
                     </div>
-                    {item.extras && item.extras.length > 0 && (
-                      <div className="text-xs text-[#d95400] font-semibold">+ {item.extras.join('، ')}</div>
-                    )}
-                    <div className="text-xs font-extrabold text-[#173a1f] mt-1">
-                      {formatMoney(item.unitPrice * item.qty)}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        onClick={() => updateQty(item.key, -1)}
+                        className="w-8 h-8 rounded-lg bg-white border-2 border-[#e2e8d9] flex items-center justify-center cursor-pointer"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="w-6 text-center font-extrabold text-sm">{item.qty}</span>
+                      <button
+                        onClick={() => updateQty(item.key, 1)}
+                        className="w-8 h-8 rounded-lg bg-[#6ec425] text-[#112613] flex items-center justify-center cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => removeItem(item.key)}
+                        className="w-8 h-8 rounded-lg bg-[#ffe6ed] text-[#be1853] flex items-center justify-center cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      onClick={() => updateQty(item.key, -1)}
-                      className="w-8 h-8 rounded-lg bg-white border-2 border-[#e2e8d9] flex items-center justify-center cursor-pointer"
-                    >
-                      <Minus className="w-3.5 h-3.5" />
-                    </button>
-                    <span className="w-6 text-center font-extrabold text-sm">{item.qty}</span>
-                    <button
-                      onClick={() => updateQty(item.key, 1)}
-                      className="w-8 h-8 rounded-lg bg-[#6ec425] text-[#112613] flex items-center justify-center cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      onClick={() => removeItem(item.key)}
-                      className="w-8 h-8 rounded-lg bg-[#ffe6ed] text-[#be1853] flex items-center justify-center cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+
+                  {/* Optional note for EVERY item (menu, offer, extra, custom cocktail) */}
+                  <div className="flex items-center gap-2 bg-white border border-[#e2e8d9] rounded-xl px-2.5 py-1.5 focus-within:border-[#6ec425]">
+                    <MessageSquare className="w-3.5 h-3.5 text-[#5b695c] shrink-0" />
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={item.notes ?? ''}
+                      onChange={(e) => updateNotes(item.key, e.target.value)}
+                      placeholder="ملاحظة لهذا الصنف (اختياري: بدون ثلج، سكر خفيف…)"
+                      className="w-full min-w-0 bg-transparent text-xs font-semibold text-[#173a1f] placeholder:text-[#8c998d] outline-none"
+                    />
                   </div>
                 </div>
               ))}

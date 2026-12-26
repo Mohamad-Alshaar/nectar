@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ShoppingBag,
@@ -16,10 +16,12 @@ import {
   Dumbbell,
   RefreshCw,
   ArrowLeft,
+  ChevronRight,
+  Clock,
 } from 'lucide-react';
 import { callRpc, supabase, translateError } from '../lib/supabase';
 import type { HomeCatalog, MenuItem, OrderTracking } from '../lib/types';
-import { formatMoney, ORDER_STATUS_META } from '../lib/format';
+import { formatCustomerOrderCode, formatMoney, formatOrderTime, ORDER_STATUS_META } from '../lib/format';
 import { getCategoryTheme, getMenuImage, getOfferImage, STATIC_IMAGES } from '../lib/media';
 import { useCart } from '../context/CartContext';
 import { useCustomer } from '../context/CustomerContext';
@@ -37,6 +39,23 @@ export function CustomerApp() {
   const { customer, profile, lastOrderId, registerOrLogin, refreshProfile, setLastOrderId } = useCustomer();
 
   const [tab, setTab] = useState<ViewTab>('home');
+  const tabHistoryRef = useRef<ViewTab[]>(['home']);
+
+  const goToTab = (next: ViewTab) => {
+    if (next === tab) return;
+    tabHistoryRef.current = [...tabHistoryRef.current.slice(-10), next];
+    setTab(next);
+  };
+
+  const goBackTab = () => {
+    if (tabHistoryRef.current.length <= 1) {
+      tabHistoryRef.current = ['home'];
+      setTab('home');
+      return;
+    }
+    tabHistoryRef.current = tabHistoryRef.current.slice(0, -1);
+    setTab(tabHistoryRef.current[tabHistoryRef.current.length - 1]);
+  };
   const [catalog, setCatalog] = useState<HomeCatalog | null>(null);
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -96,7 +115,6 @@ export function CustomerApp() {
   const [copiedCode, setCopiedCode] = useState(false);
 
   // Tracking
-  const [trackIdInput, setTrackIdInput] = useState(lastOrderId ? String(lastOrderId) : '');
   const [tracked, setTracked] = useState<OrderTracking | null>(null);
   const [trackError, setTrackError] = useState('');
   const [trackBusy, setTrackBusy] = useState(false);
@@ -284,7 +302,7 @@ export function CustomerApp() {
         <div className="bg-[#173a1f] text-white text-center text-xs font-bold py-2 px-4">
           خصم <span className="text-[#ffd000]">{s.firstOrderDiscountPct}%</span> على أول طلبية من نكتار (على الأصناف فقط)
           <button
-            onClick={() => setTab('account')}
+            onClick={() => goToTab('account')}
             className="underline mr-2 text-[#b4f26b] cursor-pointer"
           >
             سجّل الآن
@@ -295,10 +313,22 @@ export function CustomerApp() {
       {/* Crisp White Navbar */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b-2 border-[#e2e8d9]">
         <div className="max-w-6xl mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex items-center justify-between gap-2">
-          <button
-            onClick={() => setTab('home')}
-            className="flex items-center gap-2 cursor-pointer min-w-0"
-          >
+          <div className="flex items-center gap-2 min-w-0">
+            {tab !== 'home' && (
+              <button
+                onClick={goBackTab}
+                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-[#eef7e4] border-2 border-[#6ec425] text-[#173a1f] font-extrabold text-xs cursor-pointer"
+                aria-label="رجوع"
+                title="رجوع للخطوة السابقة"
+              >
+                <ChevronRight className="w-4 h-4" />
+                <span>رجوع</span>
+              </button>
+            )}
+            <button
+              onClick={() => goToTab('home')}
+              className="flex items-center gap-2 cursor-pointer min-w-0"
+            >
             <div className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-2xl bg-[#6ec425] flex items-center justify-center shadow-[0_3px_0_#4a8d11]">
               <span className="font-display font-black text-[#112613] text-base sm:text-lg">ن</span>
             </div>
@@ -311,12 +341,13 @@ export function CustomerApp() {
                 {s ? `${s.openTime} – ${s.closeTime}` : 'NECTAR'}
               </div>
             </div>
-          </button>
+            </button>
+          </div>
 
           {/* Desktop nav */}
           <nav className="hidden md:flex items-center gap-2 text-sm font-bold">
             <button
-              onClick={() => setTab('home')}
+              onClick={() => goToTab('home')}
               className={`px-4 py-2 rounded-full cursor-pointer transition ${
                 tab === 'home' ? 'bg-[#eef7e4] text-[#173a1f]' : 'text-[#5b695c] hover:text-[#173a1f]'
               }`}
@@ -331,9 +362,8 @@ export function CustomerApp() {
             </button>
             <button
               onClick={() => {
-                setTab('track');
+                goToTab('track');
                 if (customer && lastOrderId) {
-                  setTrackIdInput(String(lastOrderId));
                   void fetchOrderTracking(lastOrderId, customer.id);
                 }
               }}
@@ -345,7 +375,7 @@ export function CustomerApp() {
             </button>
             <button
               onClick={() => {
-                setTab('account');
+                goToTab('account');
                 void refreshProfile();
               }}
               className={`px-4 py-2 rounded-full cursor-pointer transition ${
@@ -947,40 +977,45 @@ export function CustomerApp() {
         {/* TRACK ORDER */}
         {tab === 'track' && (
           <section className="max-w-xl mx-auto space-y-4">
-            <div className="rounded-[2rem] bg-white border-2 border-[#e2e8d9] p-6 space-y-3 pop-shadow">
-              <h2 className="text-2xl font-black text-[#173a1f]">تتبّع طلبك مباشرة</h2>
+            <div className="rounded-[2rem] bg-white border-2 border-[#e2e8d9] p-6 space-y-4 pop-shadow">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <h2 className="text-2xl font-black text-[#173a1f]">تتبّع طلبك مباشرة</h2>
+                {customer && lastOrderId && (
+                  <button
+                    onClick={() => void fetchOrderTracking(lastOrderId, customer.id)}
+                    disabled={trackBusy}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#eef7e4] border-2 border-[#6ec425] text-[#173a1f] font-extrabold text-xs cursor-pointer disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${trackBusy ? 'animate-spin' : ''}`} />
+                    {trackBusy ? 'جاري التحديث…' : 'تحديث الحالة'}
+                  </button>
+                )}
+              </div>
+
               {!customer ? (
                 <div className="text-sm text-[#5b695c] space-y-3">
                   <p>سجّل دخولك أولاً لتتبّع طلباتك وتقييمها.</p>
                   <button
-                    onClick={() => setTab('account')}
+                    onClick={() => goToTab('account')}
                     className="pop-btn-green font-display font-extrabold px-5 py-2.5 rounded-full text-sm cursor-pointer"
                   >
                     الذهاب لحسابي
                   </button>
                 </div>
+              ) : !lastOrderId && !tracked ? (
+                <div className="rounded-2xl bg-[#fafbf7] border-2 border-dashed border-[#d4dcc8] p-6 text-center space-y-3">
+                  <p className="text-sm font-bold text-[#5b695c]">
+                    لا يوجد طلب نشط حالياً على هذا الجهاز — تصفّح المنيو واطلب مشروبك المفضّل!
+                  </p>
+                  <button
+                    onClick={() => goToTab('home')}
+                    className="pop-btn-orange font-display font-extrabold px-5 py-2.5 rounded-full text-sm cursor-pointer"
+                  >
+                    تصفّح المنيو
+                  </button>
+                </div>
               ) : (
                 <>
-                  <div className="flex gap-2 w-full min-w-0">
-                    <input
-                      type="number"
-                      value={trackIdInput}
-                      onChange={(e) => setTrackIdInput(e.target.value)}
-                      placeholder="رقم الطلب (مثال: 6)"
-                      className="flex-1 min-w-0 w-full rounded-xl bg-[#fafbf7] border-2 border-[#e2e8d9] px-3 py-2.5 text-sm outline-none focus:border-[#6ec425]"
-                    />
-                    <button
-                      onClick={() => {
-                        const id = Number(trackIdInput);
-                        if (id) void fetchOrderTracking(id, customer.id);
-                      }}
-                      disabled={trackBusy}
-                      className="shrink-0 pop-btn-orange font-display font-extrabold px-4 sm:px-5 rounded-xl text-sm cursor-pointer disabled:opacity-60 whitespace-nowrap"
-                    >
-                      {trackBusy ? '…' : 'بحث'}
-                    </button>
-                  </div>
-
                   {trackError && (
                     <div className="rounded-xl bg-[#ffe6ed] border-2 border-[#f693b0] text-[#9b1c3f] text-xs font-bold p-3">
                       {trackError}
@@ -989,8 +1024,28 @@ export function CustomerApp() {
 
                   {tracked && (
                     <div className="rounded-2xl bg-[#fafbf7] border-2 border-[#e2e8d9] p-4 space-y-4">
-                      <div className="flex items-center justify-between">
-                        <div className="font-black text-lg text-[#173a1f]">طلب #{tracked.id}</div>
+                      <div className="flex items-start justify-between gap-2 flex-wrap">
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <span className="font-black text-lg text-[#173a1f]">
+                              {tracked.status === 'completed' || tracked.status === 'cancelled'
+                                ? 'آخر طلب لك'
+                                : 'طلبك الحالي'}
+                            </span>
+                            <span
+                              dir="ltr"
+                              className="px-2 py-0.5 rounded-lg bg-white border border-[#d4dcc8] text-[11px] font-mono font-extrabold text-[#5b695c]"
+                            >
+                              {formatCustomerOrderCode(tracked.id)}
+                            </span>
+                          </div>
+                          {tracked.createdAt && (
+                            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#5b695c]">
+                              <Clock className="w-3.5 h-3.5 text-[#4f9612]" />
+                              <span>وقت الطلب: {formatOrderTime(tracked.createdAt)}</span>
+                            </div>
+                          )}
+                        </div>
                         <span
                           className={`px-3 py-1 rounded-full text-xs font-extrabold border-2 ${ORDER_STATUS_META[tracked.status].bg} ${ORDER_STATUS_META[tracked.status].color}`}
                         >
@@ -1081,7 +1136,7 @@ export function CustomerApp() {
       <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t-2 border-[#e2e8d9]">
         <div className="max-w-lg mx-auto grid grid-cols-5 py-1.5 px-1">
           <button
-            onClick={() => setTab('home')}
+            onClick={() => goToTab('home')}
             className={`flex flex-col items-center gap-0.5 text-[10px] font-extrabold py-1 cursor-pointer ${
               tab === 'home' ? 'text-[#4f9612]' : 'text-[#5b695c]'
             }`}
@@ -1112,9 +1167,8 @@ export function CustomerApp() {
           </button>
           <button
             onClick={() => {
-              setTab('track');
+              goToTab('track');
               if (customer && lastOrderId) {
-                setTrackIdInput(String(lastOrderId));
                 void fetchOrderTracking(lastOrderId, customer.id);
               }
             }}
@@ -1127,7 +1181,7 @@ export function CustomerApp() {
           </button>
           <button
             onClick={() => {
-              setTab('account');
+              goToTab('account');
               void refreshProfile();
             }}
             className={`flex flex-col items-center gap-0.5 text-[10px] font-extrabold py-1 cursor-pointer ${
@@ -1151,10 +1205,9 @@ export function CustomerApp() {
         open={cartOpen}
         shopStatus={catalog?.shopStatus ?? null}
         onClose={() => setCartOpen(false)}
-        onRequireAuth={() => setTab('account')}
+        onRequireAuth={() => goToTab('account')}
         onOrderCreated={(orderId) => {
-          setTab('track');
-          setTrackIdInput(String(orderId));
+          goToTab('track');
           if (customer) void fetchOrderTracking(orderId, customer.id);
         }}
       />

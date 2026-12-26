@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   Clock,
@@ -24,16 +24,18 @@ import {
   LogOut,
   Bell,
   BellRing,
+  ChevronRight,
 } from 'lucide-react';
 import { callRpc, supabase, translateError } from '../lib/supabase';
-import { formatMoney, ORDER_STATUS_META } from '../lib/format';
+import { formatMoney, formatOrderTime, ORDER_STATUS_META } from '../lib/format';
 import { assetUrl, getMenuImage, getOfferImage } from '../lib/media';
 import type { ContactItem, CustomerUser, ExtraItem, MenuItem, OfferItem, OrderRecord, ShopStatus } from '../lib/types';
 import { StaffAuthGate, type StaffProfile } from '../components/StaffAuthGate';
 import { OrderItemsList } from '../components/OrderItemsList';
 import {
   getBrowserNotificationPermission,
-  requestBrowserNotificationPermission,
+  enableStaffNotifications,
+  syncExistingStaffPush,
   notifyStaffOrder,
   type BrowserNotifPermission,
 } from '../lib/notifications';
@@ -117,8 +119,35 @@ export function AdminDashboard() {
 }
 
 function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut: () => Promise<void> }) {
+  const navigate = useNavigate();
   const deviceId = staff.deviceId;
   const [section, setSection] = useState<AdminSection>('home');
+  const sectionHistoryRef = useRef<AdminSection[]>(['home']);
+
+  const openSection = (next: AdminSection) => {
+    if (next === section) return;
+    sectionHistoryRef.current = [...sectionHistoryRef.current.slice(-10), next];
+    setSection(next);
+  };
+
+  const goBackSection = () => {
+    if (section !== 'home') {
+      if (sectionHistoryRef.current.length <= 1) {
+        sectionHistoryRef.current = ['home'];
+        setSection('home');
+        return;
+      }
+      sectionHistoryRef.current = sectionHistoryRef.current.slice(0, -1);
+      setSection(sectionHistoryRef.current[sectionHistoryRef.current.length - 1]);
+      return;
+    }
+    const st = window.history.state as { idx?: number } | null;
+    if (typeof st?.idx === 'number' && st.idx > 0) {
+      navigate(-1);
+    } else {
+      navigate('/');
+    }
+  };
   const [bundle, setBundle] = useState<OwnerBundle | null>(null);
   const [orders, setOrders] = useState<StaffOrder[]>([]);
   const [notifPerm, setNotifPerm] = useState<BrowserNotifPermission>(() => getBrowserNotificationPermission());
@@ -242,7 +271,13 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
           const newest = newAppOrders[0];
           notifyStaffOrder({
             title: `طلب تطبيق جديد #${newest.id}`,
-            body: `${newest.customer_name} — ${formatMoney(newest.total)}`,
+            customerName: newest.customer_name,
+            phone: newest.phone,
+            items: newest.items,
+            createdAt: newest.created_at,
+            total: newest.total,
+            area: newest.area,
+            type: newest.type,
             tag: `nectar-order-${newest.id}`,
             hashRoute: '#/admin',
           });
@@ -283,6 +318,7 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
   }, [loadAll]);
 
   useEffect(() => {
+    void syncExistingStaffPush(deviceId);
     void loadOrders();
     const ch = supabase
       .channel('nectar-admin-orders-live')
@@ -297,14 +333,18 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
       void supabase.removeChannel(ch);
       window.clearInterval(poll);
     };
-  }, [loadOrders]);
+  }, [deviceId, loadOrders]);
 
   const handleEnableNotif = async () => {
-    const res = await requestBrowserNotificationPermission();
-    setNotifPerm(res);
-    if (res === 'granted') {
-      notify('تم تفعيل إشعارات الطلبات وصوت الرنّة بنجاح!');
-    } else if (res === 'denied') {
+    const res = await enableStaffNotifications(deviceId);
+    setNotifPerm(res.permission);
+    if (res.permission === 'granted') {
+      notify(
+        res.pushSubscribed
+          ? 'تم تفعيل إشعارات الخلفية الحقيقية وصوت الرنّة بنجاح!'
+          : 'تم تفعيل إشعارات المتصفح وصوت الرنّة!',
+      );
+    } else if (res.permission === 'denied') {
       notify('الإشعارات محظورة من المتصفح — اسمح بها من إعدادات الموقع.', 'err');
     }
   };
@@ -701,7 +741,16 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
       {/* Simple Large Top Header */}
       <header className="sticky top-0 z-30 bg-white border-b-2 border-[#e2e8d9]">
         <div className="max-w-5xl mx-auto px-3 sm:px-4 py-3 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              onClick={goBackSection}
+              className="shrink-0 inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-[#f1f4ea] border-2 border-[#e2e8d9] hover:border-[#6ec425] text-[#173a1f] font-extrabold text-xs cursor-pointer"
+              aria-label="رجوع"
+              title="رجوع"
+            >
+              <ChevronRight className="w-4 h-4" />
+              <span className="hidden sm:inline">رجوع</span>
+            </button>
             <div className="w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-2xl bg-[#6ec425] flex items-center justify-center shadow-[0_3px_0_#4a8d11]">
               <Store className="w-5 h-5 sm:w-6 sm:h-6 text-[#112613]" />
             </div>
@@ -738,7 +787,7 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
             )}
             {section !== 'home' && (
               <button
-                onClick={() => setSection('home')}
+                onClick={() => openSection('home')}
                 className="px-3 sm:px-4 py-2 sm:py-2.5 rounded-xl sm:rounded-2xl bg-[#eef7e4] border-2 border-[#6ec425] text-[#173a1f] font-extrabold text-xs sm:text-sm cursor-pointer whitespace-nowrap"
               >
                 الرئيسية
@@ -939,7 +988,7 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
                 return (
                   <button
                     key={tile.id}
-                    onClick={() => setSection(tile.id)}
+                    onClick={() => openSection(tile.id)}
                     className={`relative text-right rounded-3xl border-2 ${tile.bg} p-5 pop-shadow transition hover:-translate-y-1 cursor-pointer flex items-start gap-4`}
                   >
                     {tile.badge > 0 && (
@@ -1383,6 +1432,12 @@ function AdminDashboardInner({ staff, signOut }: { staff: StaffProfile; signOut:
                           </span>
                         )}
                       </div>
+                      {o.created_at && (
+                        <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#5b695c]">
+                          <Clock className="w-3.5 h-3.5 text-[#ff6b00]" />
+                          <span>{formatOrderTime(o.created_at)}</span>
+                        </div>
+                      )}
                       {o.phone && (
                         <a
                           href={`tel:${o.phone.replace(/[^0-9+]/g, '')}`}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   Plus,
@@ -17,16 +17,19 @@ import {
   ClipboardList,
   Phone,
   MapPin,
+  Clock,
+  ChevronRight,
 } from 'lucide-react';
 import { callRpc, supabase, translateError } from '../lib/supabase';
-import { formatMoney, ORDER_STATUS_META } from '../lib/format';
+import { formatMoney, formatOrderTime, ORDER_STATUS_META } from '../lib/format';
 import { getCategoryTheme, getMenuImage } from '../lib/media';
 import type { HomeCatalog, OrderRecord } from '../lib/types';
 import { StaffAuthGate, type StaffProfile } from '../components/StaffAuthGate';
 import { OrderItemsList } from '../components/OrderItemsList';
 import {
   getBrowserNotificationPermission,
-  requestBrowserNotificationPermission,
+  enableStaffNotifications,
+  syncExistingStaffPush,
   notifyStaffOrder,
   type BrowserNotifPermission,
 } from '../lib/notifications';
@@ -79,6 +82,7 @@ export function PosCashier() {
 }
 
 function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () => Promise<void> }) {
+  const navigate = useNavigate();
   const deviceId = staff.deviceId;
   const canOverridePrice = staff.role === 'owner' || Boolean(staff.permissions?.manualPriceOverride);
   const canEditDelivery = staff.role === 'owner' || Boolean(staff.permissions?.deliveryPricing);
@@ -153,7 +157,13 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
           const newest = newAppOrders[0];
           notifyStaffOrder({
             title: `طلب تطبيق جديد #${newest.id}`,
-            body: `${newest.customer_name} — ${formatMoney(newest.total)}`,
+            customerName: newest.customer_name,
+            phone: newest.phone,
+            items: newest.items,
+            createdAt: newest.created_at,
+            total: newest.total,
+            area: newest.area,
+            type: newest.type,
             tag: `nectar-order-${newest.id}`,
             hashRoute: '#/pos',
           });
@@ -170,6 +180,7 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
   }, [loadCatalog]);
 
   useEffect(() => {
+    void syncExistingStaffPush(deviceId);
     void loadStaffOrders();
     const ch = supabase
       .channel('nectar-pos-orders-live')
@@ -184,15 +195,32 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
       void supabase.removeChannel(ch);
       window.clearInterval(poll);
     };
-  }, [loadStaffOrders]);
+  }, [deviceId, loadStaffOrders]);
 
   const handleEnableNotif = async () => {
-    const res = await requestBrowserNotificationPermission();
-    setNotifPerm(res);
-    if (res === 'granted') {
-      showToast('تم تفعيل إشعارات الطلبات وصوت الرنّة بنجاح!');
-    } else if (res === 'denied') {
+    const res = await enableStaffNotifications(deviceId);
+    setNotifPerm(res.permission);
+    if (res.permission === 'granted') {
+      showToast(
+        res.pushSubscribed
+          ? 'تم تفعيل إشعارات الخلفية الحقيقية وصوت الرنّة بنجاح!'
+          : 'تم تفعيل إشعارات المتصفح وصوت الرنّة!',
+      );
+    } else if (res.permission === 'denied') {
       showToast('الإشعارات محظورة من المتصفح — اسمح بها من إعدادات الموقع.', 'err');
+    }
+  };
+
+  const handleInAppBack = () => {
+    if (activeTab !== 'pos') {
+      setActiveTab('pos');
+      return;
+    }
+    const st = window.history.state as { idx?: number } | null;
+    if (typeof st?.idx === 'number' && st.idx > 0) {
+      navigate(-1);
+    } else {
+      navigate('/');
     }
   };
 
@@ -372,7 +400,16 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
         {/* Header */}
         <header className="sticky top-0 z-30 bg-white border-b-2 border-[#e2e8d9]">
           <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5">
+              <button
+                onClick={handleInAppBack}
+                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-[#f1f4ea] border-2 border-[#e2e8d9] hover:border-[#6ec425] text-[#173a1f] font-extrabold text-xs cursor-pointer"
+                aria-label="رجوع"
+                title="رجوع"
+              >
+                <ChevronRight className="w-4 h-4" />
+                <span>رجوع</span>
+              </button>
               <div className="w-10 h-10 rounded-2xl bg-[#ff6b00] flex items-center justify-center shadow-[0_3px_0_#c74d00]">
                 <ShoppingBag className="w-5 h-5 text-white" />
               </div>
@@ -860,6 +897,12 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
                             </span>
                             <span className="text-lg font-black text-[#173a1f]">— {o.customer_name}</span>
                           </div>
+                          {o.created_at && (
+                            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#5b695c]">
+                              <Clock className="w-3.5 h-3.5 text-[#ff6b00]" />
+                              <span>{formatOrderTime(o.created_at)}</span>
+                            </div>
+                          )}
                           {o.phone && (
                             <a
                               href={`tel:${o.phone.replace(/[^0-9+]/g, '')}`}
@@ -960,6 +1003,12 @@ function PosCashierInner({ staff, signOut }: { staff: StaffProfile; signOut: () 
                           <span className="text-xs font-bold text-[#5b695c]">
                             ({o.source === 'app' ? 'تطبيق' : 'كاشير'})
                           </span>
+                          {o.created_at && (
+                            <div className="inline-flex items-center gap-1 text-[11px] font-bold text-[#5b695c] mt-0.5 mr-2">
+                              <Clock className="w-3 h-3 text-[#4f9612]" />
+                              <span>{formatOrderTime(o.created_at)}</span>
+                            </div>
+                          )}
                         </div>
                         <div className="flex items-center gap-2">
                           <span className="text-sm font-black text-[#d95400]">{formatMoney(o.total)}</span>

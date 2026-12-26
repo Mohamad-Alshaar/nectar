@@ -7,6 +7,7 @@ interface CartContextValue {
   subtotal: number;
   addItem: (item: Omit<CartItem, 'qty'>) => void;
   updateQty: (key: string, delta: number) => void;
+  updateNotes: (key: string, notes: string) => void;
   removeItem: (key: string) => void;
   clearCart: () => void;
 }
@@ -48,6 +49,15 @@ export function CartProvider({ children }: { children: ReactNode }) {
     );
   };
 
+  const updateNotes = (key: string, notes: string) => {
+    const trimmed = notes.slice(0, 200);
+    setItems((prev) =>
+      prev.map((x) =>
+        x.key === key ? { ...x, notes: trimmed.trim() ? trimmed : undefined } : x,
+      ),
+    );
+  };
+
   const removeItem = (key: string) => {
     setItems((prev) => prev.filter((x) => x.key !== key));
   };
@@ -58,7 +68,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const subtotal = items.reduce((s, i) => s + i.unitPrice * i.qty, 0);
 
   return (
-    <CartContext.Provider value={{ items, count, subtotal, addItem, updateQty, removeItem, clearCart }}>
+    <CartContext.Provider
+      value={{ items, count, subtotal, addItem, updateQty, updateNotes, removeItem, clearCart }}
+    >
       {children}
     </CartContext.Provider>
   );
